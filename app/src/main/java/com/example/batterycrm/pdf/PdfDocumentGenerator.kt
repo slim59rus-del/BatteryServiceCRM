@@ -123,6 +123,123 @@ class PdfDocumentGenerator(private val context: Context) {
     }
 
 
+
+    fun generateIntakeActPdf(order: RepairOrderEntity, master: MasterProfile = MasterProfile()): File {
+        val pdfDocument = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val left = 40f
+        val right = 555f
+        val midCol = 305f
+        var y = 38f
+
+        y = drawServiceTopBanner(canvas, left, right, y, master)
+
+        canvas.drawText("АКТ ПРИЁМА-ПЕРЕДАЧИ ОБОРУДОВАНИЯ В РЕМОНТ", 297.5f, y, docTitlePaint)
+        y += 15f
+        canvas.drawText("к заказу № ${order.id} от ${dateRuFormat.format(Date(order.acceptedDate))}", 297.5f, y, docSubTitlePaint)
+        y += 22f
+
+        y = drawCommonHeaderParties(canvas, left, right, midCol, y, order, master)
+        y = drawCommonDeviceBlock(canvas, left, right, midCol, y, order, isIntake = true)
+
+        canvas.drawText("СОСТОЯНИЕ И КОМПЛЕКТНОСТЬ ПРИ ПРИЁМЕ", left, y, sectionHeaderPaint)
+        y += 6f
+        canvas.drawLine(left, y, right, y, thickLinePaint)
+        y += 10f
+
+        val batteryDiagnostics = buildString {
+            order.inputVoltage?.let { append("Напряжение на входе: $it В. ") }
+            val flags = mutableListOf<String>()
+            if (order.hasMoistureTraces) flags.add("СЛЕДЫ ВЛАГИ / КОРРОЗИИ")
+            if (order.wasOpenedBefore) flags.add("СЛЕДЫ ВСКРЫТИЯ ДО СЦ")
+            if (order.isBatterySwollen) flags.add("ВЗДУТИЕ / ДЕФОРМАЦИЯ АКБ")
+            if (flags.isNotEmpty()) append(flags.joinToString(", "))
+            else if (order.inputVoltage == null) append("Внешних повреждений АКБ не выявлено (без разборки)")
+        }
+
+        val visualNotes = buildString {
+            append(order.visualConditionNotes.ifBlank { "Эксплуатационные потёртости, царапины" })
+            if (!order.videoFileName.isNullOrBlank()) append(" (Видео: ${order.videoFileName})")
+        }
+
+        val intakeRows = listOf(
+            "1" to ("Заявленный дефект (со слов заказчика)" to order.clientDefectDescription.ifBlank { "Не указан" }),
+            "2" to ("Внешнее состояние корпуса / пломбы" to visualNotes),
+            "3" to ("Состояние АКБ и силовой части" to batteryDiagnostics),
+            "4" to ("Комплектность при сдаче" to if (order.hasCharger) "Устройство + зарядное устройство (ЗУ)" else "Только устройство (без ЗУ)")
+        )
+
+        val col1 = left
+        val col2 = left + 28f
+        val col3 = left + 235f
+        val rowH = 25f
+
+        canvas.drawRect(col1, y, right, y + 22f, tableHeaderBgPaint)
+        canvas.drawRect(col1, y, right, y + 22f, tableBorderPaint)
+        canvas.drawLine(col2, y, col2, y + 22f, tableBorderPaint)
+        canvas.drawLine(col3, y, col3, y + 22f, tableBorderPaint)
+        canvas.drawText("№", col1 + 9f, y + 14f, boldValuePaint)
+        canvas.drawText("Параметр приёмки", col2 + 8f, y + 14f, boldValuePaint)
+        canvas.drawText("Зафиксированное значение", col3 + 8f, y + 14f, boldValuePaint)
+        y += 22f
+
+        for ((num, pair) in intakeRows) {
+            canvas.drawRect(col1, y, right, y + rowH, tableBorderPaint)
+            canvas.drawLine(col2, y, col2, y + rowH, tableBorderPaint)
+            canvas.drawLine(col3, y, col3, y + rowH, tableBorderPaint)
+            canvas.drawText(num, col1 + 10f, y + 16f, fieldValuePaint)
+            canvas.drawText(pair.first, col2 + 8f, y + 16f, fieldValuePaint)
+            canvas.drawText(trimText(pair.second, 48), col3 + 8f, y + 16f, fieldValuePaint)
+            y += rowH
+        }
+        y += 18f
+
+        canvas.drawText("УСЛОВИЯ ПРОВЕДЕНИЯ ДИАГНОСТИКИ И РЕМОНТА", left, y, sectionHeaderPaint)
+        y += 6f
+        canvas.drawLine(left, y, right, y, thickLinePaint)
+        y += 13f
+
+        canvas.drawText("ОРИЕНТИРОВОЧНЫЙ СРОК РЕМОНТА", left, y, fieldLabelPaint)
+        canvas.drawText("СТОИМОСТЬ ХРАНЕНИЯ ПОСЛЕ УВЕДОМЛЕНИЯ", midCol, y, fieldLabelPaint)
+        y += 12f
+        canvas.drawText("До ${dateRuFormat.format(Date(order.deadlineDate))} (не более 45 суток)", left, y, fieldValuePaint)
+        canvas.drawText("14 суток бесплатно, далее 50 ₽ / сутки", midCol, y, fieldValuePaint)
+        y += 7f
+        canvas.drawLine(left, y, right, y, thinLinePaint)
+        y += 13f
+
+        val intakeRules = listOf(
+            "1. Оборудование принято без разборки и предварительной проверки скрытых внутренних неисправностей.",
+            "2. В соответствии со ст. 35 Закона РФ «О защите прав потребителей» Заказчик предупреждён, что при наличии следов",
+            "   влаги, глубокого разряда или механических повреждений АКБ возможен отказ платы BMS или элементов при диагностике.",
+            "3. Окончательная стоимость и перечень работ согласовываются с Заказчиком после проведения диагностики.",
+            "4. Выдача оборудования производится при предъявлении настоящего Акта или по подтверждению номера телефона Заказчика."
+        )
+        for (rule in intakeRules) {
+            canvas.drawText(rule, left, y, legalTextPaint)
+            y += 11.5f
+        }
+        y += 14f
+
+        canvas.drawText("ПЕРЕДАЧА ОБОРУДОВАНИЯ", left, y, sectionHeaderPaint)
+        y += 6f
+        canvas.drawLine(left, y, right, y, thickLinePaint)
+        y += 13f
+        canvas.drawText("С указанными неисправностями, комплектацией и условиями проведения ремонта Заказчик ознакомлен и согласен.", left, y, legalTextPaint)
+        y += 28f
+
+        drawBottomSignatures(canvas, left, midCol, y, "ЗАКАЗЧИК СДАЛ (ПОДПИСЬ / ФИО)", "ИСПОЛНИТЕЛЬ ПРИНЯЛ (ПОДПИСЬ / ФИО)", order.clientName, master.shortName)
+
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val file = File(dir, "Akt_Priema_${order.id}.pdf")
+        FileOutputStream(file).use { pdfDocument.writeTo(it) }
+        pdfDocument.close()
+        return file
+    }
+
     fun generateCompletionActPdf(order: RepairOrderEntity, master: MasterProfile = MasterProfile()): File {
         val pdfDocument = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
