@@ -207,6 +207,207 @@ class PdfDocumentGenerator(private val context: Context) {
         return file
     }
 
+
+    fun generateCompletionActPdf(order: RepairOrderEntity, master: MasterProfile = MasterProfile()): File {
+        val pdfDocument = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val left = 40f
+        val right = 555f
+        val midCol = 305f
+        var y = 45f
+
+        val issueTime = order.issuedDate ?: System.currentTimeMillis()
+
+        canvas.drawText("АКТ ВЫПОЛНЕННЫХ РАБОТ", 297.5f, y, docTitlePaint)
+        y += 16f
+        canvas.drawText("по заказу № ${order.id} от ${dateRuFormat.format(Date(issueTime))}", 297.5f, y, docSubTitlePaint)
+        y += 24f
+
+        y = drawCommonHeaderParties(canvas, left, right, midCol, y, order, master)
+        y = drawCommonDeviceBlock(canvas, left, right, midCol, y, order, isIntake = false)
+
+        canvas.drawText("ПЕРЕЧЕНЬ ВЫПОЛНЕННЫХ РАБОТ И ИСПОЛЬЗОВАННЫХ ЗАПЧАСТЕЙ", left, y, sectionHeaderPaint)
+        y += 6f
+        canvas.drawLine(left, y, right, y, thickLinePaint)
+        y += 10f
+
+        val col1 = left
+        val col2 = left + 28f
+        val col3 = right - 125f
+        val col4 = right - 80f
+        val headerH = 26f
+        val rowH = 22f
+
+        canvas.drawRect(col1, y, right, y + headerH, tableHeaderBgPaint)
+        canvas.drawRect(col1, y, right, y + headerH, tableBorderPaint)
+        canvas.drawLine(col2, y, col2, y + headerH, tableBorderPaint)
+        canvas.drawLine(col3, y, col3, y + headerH, tableBorderPaint)
+        canvas.drawLine(col4, y, col4, y + headerH, tableBorderPaint)
+
+        canvas.drawText("№", col1 + 9f, y + 16f, boldValuePaint)
+        canvas.drawText("Наименование (работа / запчасть)", col2 + 8f, y + 16f, boldValuePaint)
+        canvas.drawText("Кол-во", col3 + 6f, y + 16f, boldValuePaint)
+        canvas.drawText("Стоимость, ₽", col4 + 8f, y + 16f, boldValuePaint)
+        y += headerH
+
+        val lines = order.workPerformed.split("\n").filter { it.isNotBlank() }
+        for (i in 0 until 5) {
+            canvas.drawRect(col1, y, right, y + rowH, tableBorderPaint)
+            canvas.drawLine(col2, y, col2, y + rowH, tableBorderPaint)
+            canvas.drawLine(col3, y, col3, y + rowH, tableBorderPaint)
+            canvas.drawLine(col4, y, col4, y + rowH, tableBorderPaint)
+
+            canvas.drawText("${i + 1}", col1 + 10f, y + 15f, fieldValuePaint)
+            if (i < lines.size) {
+                canvas.drawText(trimText(lines[i], 56), col2 + 8f, y + 15f, fieldValuePaint)
+                canvas.drawText("1", col3 + 18f, y + 15f, fieldValuePaint)
+                if (i == 0 && lines.size == 1) {
+                    canvas.drawText(formatMoney(order.totalPrice), col4 + 10f, y + 15f, fieldValuePaint)
+                }
+            }
+            y += rowH
+        }
+
+        canvas.drawRect(col3 - 85f, y, right, y + rowH, tableBorderPaint)
+        canvas.drawLine(col4, y, col4, y + rowH, tableBorderPaint)
+        canvas.drawText("Итого к оплате:", col3 - 77f, y + 15f, boldValuePaint)
+        canvas.drawText("${formatMoney(order.totalPrice)} ₽", col4 + 10f, y + 15f, boldValuePaint)
+        y += rowH + 18f
+
+        canvas.drawText("ГАРАНТИЯ", left, y, sectionHeaderPaint)
+        y += 6f
+        canvas.drawLine(left, y, right, y, thickLinePaint)
+        y += 14f
+
+        canvas.drawText("СРОК ГАРАНТИИ НА РАБОТЫ", left, y, fieldLabelPaint)
+        canvas.drawText("СРОК ГАРАНТИИ НА ЗАПЧАСТИ", midCol, y, fieldLabelPaint)
+        y += 12f
+        canvas.drawText("${order.warrantyWorkDays} суток", left, y, fieldValuePaint)
+        canvas.drawText("${order.warrantyPartsDays} суток", midCol, y, fieldValuePaint)
+        y += 8f
+        canvas.drawLine(left, y, right, y, thinLinePaint)
+        y += 14f
+
+        val sealNotice = if (!order.warrantySealCode.isNullOrBlank()) {
+            "2. Гарантия не действует при нарушении гарантийной пломбы № ${order.warrantySealCode}, вскрытии устройства третьими лицами,"
+        } else {
+            "2. Гарантия не действует при вскрытии устройства третьими лицами после ремонта, при механических повреждениях,"
+        }
+
+        val warrantyLines = listOf(
+            "1. Гарантия распространяется только на дефекты, прямо связанные с выполненными работами и установленными запчастями.",
+            sealNotice,
+            "   при механических повреждениях, попадании жидкости, глубоком разряде АКБ и нарушении условий эксплуатации.",
+            "3. Гарантийные работы выполняются бесплатно при обращении в течение указанного срока. Акт подтверждает объём работ и срок",
+            "   гарантии; при его утрате обращение принимается по данным сервиса."
+        )
+        for (line in warrantyLines) {
+            canvas.drawText(line, left, y, legalTextPaint)
+            y += 11.5f
+        }
+        y += 14f
+
+        canvas.drawText("ПРИЁМКА РАБОТ", left, y, sectionHeaderPaint)
+        y += 6f
+        canvas.drawLine(left, y, right, y, thickLinePaint)
+        y += 14f
+        canvas.drawText("Работоспособность устройства проверена и продемонстрирована в присутствии заказчика. Заказчик принял устройство после ремонта:", left, y, legalTextPaint)
+        y += 15f
+        canvas.drawText("☐ претензий по объёму, качеству выполненных работ и внешнему состоянию устройства не имеет;", left, y, legalTextPaint)
+        y += 14f
+        canvas.drawText("☐ имеет замечания при приёмке (если замечание не указано здесь, сослаться на него позже как на явный недостаток нельзя — п. 2", left, y, legalTextPaint)
+        y += 11f
+        canvas.drawText("   ст. 720 ГК РФ):", left, y, legalTextPaint)
+        y += 18f
+        canvas.drawLine(left, y, right, y, thinLinePaint)
+        y += 14f
+        canvas.drawText("Подписание акта не лишает заказчика прав по гарантии и в отношении недостатков, которые не могли быть обнаружены при обычной", left, y, legalTextPaint)
+        y += 11f
+        canvas.drawText("приёмке.", left, y, legalTextPaint)
+        y += 28f
+
+        drawBottomSignatures(canvas, left, midCol, y, "ЗАКАЗЧИК ПРИНЯЛ (ДОЛЖНОСТЬ / ПОДПИСЬ / ФИО)", "ИСПОЛНИТЕЛЬ СДАЛ (ДОЛЖНОСТЬ / ПОДПИСЬ / ФИО)", order.clientName, master.shortName)
+
+        val file = File(context.cacheDir, "Akt_Vypolnennyh_Rabot_${order.id}.pdf")
+        pdfDocument.writeTo(FileOutputStream(file))
+        pdfDocument.close()
+        return file
+    }
+
+    private fun drawCommonHeaderParties(canvas: Canvas, left: Float, right: Float, midCol: Float, startY: Float, order: RepairOrderEntity, master: MasterProfile): Float {
+        var y = startY
+        canvas.drawText("СТОРОНЫ", left, y, sectionHeaderPaint)
+        y += 6f
+        canvas.drawLine(left, y, right, y, thickLinePaint)
+        y += 13f
+
+        canvas.drawText("ИСПОЛНИТЕЛЬ (СЦ / ИНН)", left, y, fieldLabelPaint)
+        canvas.drawText("МАСТЕР", midCol, y, fieldLabelPaint)
+        y += 12f
+        canvas.drawText("Самозанятый, ИНН ${master.inn}", left, y, fieldValuePaint)
+        canvas.drawText(master.fullName, midCol, y, fieldValuePaint)
+        y += 7f
+        canvas.drawLine(left, y, right, y, thinLinePaint)
+        y += 13f
+
+        canvas.drawText("ЗАКАЗЧИК (ФИО / НАИМЕНОВАНИЕ)", left, y, fieldLabelPaint)
+        canvas.drawText("ТЕЛЕФОН", midCol, y, fieldLabelPaint)
+        y += 12f
+        canvas.drawText(order.clientName, left, y, fieldValuePaint)
+        canvas.drawText(order.clientPhone, midCol, y, fieldValuePaint)
+        y += 7f
+        canvas.drawLine(left, y, right, y, thinLinePaint)
+        return y + 18f
+    }
+
+    private fun drawCommonDeviceBlock(canvas: Canvas, left: Float, right: Float, midCol: Float, startY: Float, order: RepairOrderEntity, isIntake: Boolean): Float {
+        var y = startY
+        canvas.drawText("УСТРОЙСТВО", left, y, sectionHeaderPaint)
+        y += 6f
+        canvas.drawLine(left, y, right, y, thickLinePaint)
+        y += 13f
+
+        val rightLabel = if (isIntake) "СЕРИЙНЫЙ НОМЕР / СТИКЕР ПРИЁМКИ" else "СЕРИЙНЫЙ НОМЕР / ГАРАНТИЙНАЯ ПЛОМБА"
+        canvas.drawText("ПРОИЗВОДИТЕЛЬ / МОДЕЛЬ", left, y, fieldLabelPaint)
+        canvas.drawText(rightLabel, midCol, y, fieldLabelPaint)
+        y += 12f
+
+        val deviceTitle = "${order.deviceType} ${order.deviceModel}".trim()
+        val serialTitle = if (isIntake) {
+            when {
+                !order.factorySerialNumber.isNullOrBlank() && !order.intakeStickerCode.isNullOrBlank() ->
+                    "${order.factorySerialNumber} (стикер № ${order.intakeStickerCode})"
+                !order.factorySerialNumber.isNullOrBlank() -> order.factorySerialNumber
+                !order.intakeStickerCode.isNullOrBlank() -> "Стикер № ${order.intakeStickerCode} (без зав. S/N)"
+                else -> "Без серийного номера"
+            }
+        } else {
+            val baseSn = order.factorySerialNumber ?: order.intakeStickerCode ?: "б/н"
+            if (!order.warrantySealCode.isNullOrBlank()) "$baseSn | Пломба № ${order.warrantySealCode}" else baseSn
+        }
+
+        canvas.drawText(trimText(deviceTitle, 42), left, y, fieldValuePaint)
+        canvas.drawText(trimText(serialTitle, 38), midCol, y, fieldValuePaint)
+        y += 7f
+        canvas.drawLine(left, y, right, y, thinLinePaint)
+        return y + 18f
+    }
+
+    private fun drawBottomSignatures(canvas: Canvas, left: Float, midCol: Float, y: Float, clientTitle: String, masterTitle: String, clientName: String, masterShortName: String) {
+        canvas.drawText(clientTitle, left, y, fieldLabelPaint)
+        canvas.drawText(masterTitle, midCol, y, fieldLabelPaint)
+
+        val lineY = y + 26f
+        canvas.drawLine(left, lineY, midCol - 25f, lineY, thinLinePaint)
+        canvas.drawLine(midCol, lineY, 555f, lineY, thinLinePaint)
+
+        canvas.drawText(clientName, left, lineY + 13f, fieldValuePaint)
+        canvas.drawText(masterShortName, midCol, lineY + 13f, fieldValuePaint)
+    }
+
     private fun trimText(text: String, maxChars: Int): String =
         if (text.length <= maxChars) text else text.take(maxChars - 1) + "…"
 
