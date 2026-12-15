@@ -34,6 +34,11 @@ fun WarehouseDialog(
     var showAddCategory by remember { mutableStateOf(false) }
     var addSubForCategory by remember { mutableStateOf<PartCategoryEntity?>(null) }
     var addPartForSub by remember { mutableStateOf<PartSubcategoryEntity?>(null) }
+    var editPart by remember { mutableStateOf<SparePartEntity?>(null) }
+
+    var deleteCategoryConfirm by remember { mutableStateOf<PartCategoryEntity?>(null) }
+    var deleteSubConfirm by remember { mutableStateOf<PartSubcategoryEntity?>(null) }
+    var deletePartConfirm by remember { mutableStateOf<SparePartEntity?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -56,7 +61,7 @@ fun WarehouseDialog(
         },
         text = {
             if (categories.isEmpty()) {
-                Text("Склад пуст. Нажмите «+ Раздел», чтобы создать категорию (например, Аккумуляторы или Датчики Холла).")
+                Text("Склад пуст. Нажмите «+ Раздел», чтобы создать категорию.")
             } else {
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 420.dp),
@@ -85,8 +90,19 @@ fun WarehouseDialog(
                                         Spacer(Modifier.width(4.dp))
                                         Text(cat.name, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                     }
-                                    TextButton(onClick = { addSubForCategory = cat }) {
-                                        Text("+ Подраздел", style = MaterialTheme.typography.labelSmall)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            onClick = { addSubForCategory = cat },
+                                            contentPadding = PaddingValues(horizontal = 6.dp)
+                                        ) {
+                                            Text("+ Подраздел", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        IconButton(
+                                            onClick = { deleteCategoryConfirm = cat },
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Удалить раздел", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                        }
                                     }
                                 }
 
@@ -95,7 +111,7 @@ fun WarehouseDialog(
                                         val subExpanded = expandedSubIds.contains(sub.id)
                                         val subParts = parts.filter { it.subcategoryId == sub.id }
 
-                                        Column(modifier = Modifier.padding(start = 14.dp, top = 6.dp)) {
+                                        Column(modifier = Modifier.padding(start = 12.dp, top = 6.dp)) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -111,8 +127,19 @@ fun WarehouseDialog(
                                                     fontWeight = FontWeight.SemiBold,
                                                     modifier = Modifier.weight(1f)
                                                 )
-                                                TextButton(onClick = { addPartForSub = sub }) {
-                                                    Text("+ Позиция", style = MaterialTheme.typography.labelSmall)
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    TextButton(
+                                                        onClick = { addPartForSub = sub },
+                                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                                    ) {
+                                                        Text("+ Позиция", style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                    IconButton(
+                                                        onClick = { deleteSubConfirm = sub },
+                                                        modifier = Modifier.size(24.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Delete, contentDescription = "Удалить подраздел", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                                                    }
                                                 }
                                             }
 
@@ -121,14 +148,14 @@ fun WarehouseDialog(
                                                     Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                                                            .padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
                                                         horizontalArrangement = Arrangement.SpaceBetween,
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
                                                         Column(modifier = Modifier.weight(1f)) {
-                                                            Text(part.name, style = MaterialTheme.typography.bodySmall)
+                                                            Text(part.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                                                             Text(
-                                                                "Остаток: ${part.quantity} шт. • ${part.price} ₽",
+                                                                "Ост: ${part.quantity} шт. • ${part.price} ₽",
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                                             )
@@ -140,14 +167,26 @@ fun WarehouseDialog(
                                                                         scope.launch { warehouseDao.updatePart(part.copy(quantity = part.quantity - 1)) }
                                                                     }
                                                                 },
-                                                                modifier = Modifier.size(28.dp)
+                                                                modifier = Modifier.size(26.dp)
                                                             ) { Text("-", fontWeight = FontWeight.Bold) }
                                                             IconButton(
                                                                 onClick = {
                                                                     scope.launch { warehouseDao.updatePart(part.copy(quantity = part.quantity + 1)) }
                                                                 },
-                                                                modifier = Modifier.size(28.dp)
+                                                                modifier = Modifier.size(26.dp)
                                                             ) { Text("+", fontWeight = FontWeight.Bold) }
+                                                            IconButton(
+                                                                onClick = { editPart = part },
+                                                                modifier = Modifier.size(26.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Edit, contentDescription = "Редактировать", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                                                            }
+                                                            IconButton(
+                                                                onClick = { deletePartConfirm = part },
+                                                                modifier = Modifier.size(26.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -171,13 +210,7 @@ fun WarehouseDialog(
         AlertDialog(
             onDismissRequest = { showAddCategory = false },
             title = { Text("Новый раздел склада") },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Например: Датчики Холла / BMS / Ячейки") }
-                )
-            },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название раздела") }) },
             confirmButton = {
                 Button(onClick = {
                     if (name.isNotBlank()) {
@@ -198,13 +231,7 @@ fun WarehouseDialog(
         AlertDialog(
             onDismissRequest = { addSubForCategory = null },
             title = { Text("Подраздел в «${cat.name}»") },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Например: 18650 / 21700 / 49E") }
-                )
-            },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название подраздела") }) },
             confirmButton = {
                 Button(onClick = {
                     if (name.isNotBlank()) {
@@ -227,10 +254,10 @@ fun WarehouseDialog(
         var price by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { addPartForSub = null },
-            title = { Text("Добавить в «${sub.name}»") },
+            title = { Text("Новая позиция в «${sub.name}»") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название (напр. DMEGC 26E / 49E)") })
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Наименование") })
                     OutlinedTextField(
                         value = qty,
                         onValueChange = { qty = it.filter { c -> c.isDigit() } },
@@ -264,6 +291,113 @@ fun WarehouseDialog(
                 }) { Text("Добавить") }
             },
             dismissButton = { TextButton(onClick = { addPartForSub = null }) { Text("Отмена") } }
+        )
+    }
+
+    editPart?.let { target ->
+        var name by remember { mutableStateOf(target.name) }
+        var qty by remember { mutableStateOf(target.quantity.toString()) }
+        var price by remember { mutableStateOf(target.price.toString()) }
+        AlertDialog(
+            onDismissRequest = { editPart = null },
+            title = { Text("Редактировать позицию") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Наименование") })
+                    OutlinedTextField(
+                        value = qty,
+                        onValueChange = { qty = it.filter { c -> c.isDigit() } },
+                        label = { Text("Остаток (шт.)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = price,
+                        onValueChange = { price = it.filter { c -> c.isDigit() } },
+                        label = { Text("Цена за 1 шт. (₽)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (name.isNotBlank()) {
+                        scope.launch {
+                            warehouseDao.updatePart(
+                                target.copy(
+                                    name = name.trim(),
+                                    quantity = qty.toIntOrNull() ?: target.quantity,
+                                    price = price.toIntOrNull() ?: target.price
+                                )
+                            )
+                            editPart = null
+                        }
+                    }
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { editPart = null }) { Text("Отмена") } }
+        )
+    }
+
+    deletePartConfirm?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletePartConfirm = null },
+            title = { Text("Удалить позицию?") },
+            text = { Text("Удалить «${target.name}» со склада?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch { warehouseDao.deletePart(target) }
+                        deletePartConfirm = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { deletePartConfirm = null }) { Text("Отмена") } }
+        )
+    }
+
+    deleteSubConfirm?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteSubConfirm = null },
+            title = { Text("Удалить подраздел?") },
+            text = { Text("Подраздел «${target.name}» и все позиции внутри него будут удалены.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            warehouseDao.deletePartsBySubcategory(target.id)
+                            warehouseDao.deleteSubcategory(target)
+                        }
+                        deleteSubConfirm = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { deleteSubConfirm = null }) { Text("Отмена") } }
+        )
+    }
+
+    deleteCategoryConfirm?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteCategoryConfirm = null },
+            title = { Text("Удалить раздел?") },
+            text = { Text("Раздел «${target.name}» со всеми подразделами и запчастями будет удалён.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            subcategories.filter { it.categoryId == target.id }.forEach { sub ->
+                                warehouseDao.deletePartsBySubcategory(sub.id)
+                            }
+                            warehouseDao.deleteSubcategoriesByCategory(target.id)
+                            warehouseDao.deleteCategory(target)
+                        }
+                        deleteCategoryConfirm = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { deleteCategoryConfirm = null }) { Text("Отмена") } }
         )
     }
 }

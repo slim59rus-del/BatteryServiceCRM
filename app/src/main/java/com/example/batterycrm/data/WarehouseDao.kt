@@ -28,4 +28,16 @@ interface WarehouseDao {
 
     @Delete
     suspend fun deletePart(part: SparePartEntity)
+
+    @Query("DELETE FROM spare_parts WHERE subcategoryId = :subId")
+    suspend fun deletePartsBySubcategory(subId: Long)
+
+    @Delete
+    suspend fun deleteSubcategory(subcategory: PartSubcategoryEntity)
+
+    @Query("DELETE FROM part_subcategories WHERE categoryId = :catId")
+    suspend fun deleteSubcategoriesByCategory(catId: Long)
+
+    @Delete
+    suspend fun deleteCategory(category: PartCategoryEntity)
 }
