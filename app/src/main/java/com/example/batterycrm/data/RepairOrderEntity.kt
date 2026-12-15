@@ -7,6 +7,7 @@ enum class OrderStatus(val title: String) {
     ACCEPTED("Принят"),
     APPROVED("Согласован"),
     IN_PROGRESS("В работе"),
+    REPAIRED("Отремонтирован"),
     READY("Готов к выдаче"),
     ISSUED("Выдан")
 }
@@ -35,6 +36,7 @@ data class RepairOrderEntity(
     val isBatterySwollen: Boolean = false,
     val clientSignaturePath: String? = null,
     val workPerformed: String = "",
+    val partsUsedSummary: String = "",
     val totalPrice: Int = 0,
     val warrantyWorkDays: Int = 30,
     val warrantyPartsDays: Int = 30,

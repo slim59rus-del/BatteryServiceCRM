@@ -2,11 +2,9 @@ package com.example.batterycrm
 
 import android.Manifest
 import android.content.ContentValues
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -31,25 +29,355 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import com.example.batterycrm.data.AppDatabase
-import com.example.batterycrm.data.OrderStatus
-import com.example.batterycrm.data.RepairOrderEntity
+import com.example.batterycrm.data.*
 import com.example.batterycrm.pdf.PdfDocumentGenerator
 import com.example.batterycrm.scanner.QrScannerScreen
-import com.example.batterycrm.ui.IncomeStatsDialog
+import com.example.batterycrm.ui.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val db = AppDatabase.getDatabase(this)
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    BatteryCrmApp(db)
+            Theme39kWt {
+                BatteryCrmApp(db.orderDao(), db.warehouseDao())
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BatteryCrmApp(orderDao: RepairOrderDao, warehouseDao: WarehouseDao) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pdfGen = remember { PdfDocumentGenerator(context) }
+
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showNewOrderDialog by rememberSaveable { mutableStateOf(false) }
+    var showIncomeDialog by rememberSaveable { mutableStateOf(false) }
+    var showWarehouseDialog by rememberSaveable { mutableStateOf(false) }
+
+    var scannerTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var scannedSn by rememberSaveable { mutableStateOf("") }
+    var scannedSticker by rememberSaveable { mutableStateOf("") }
+    var scannedSealForIssue by rememberSaveable { mutableStateOf("") }
+
+    var createdOrderForPrint by remember { mutableStateOf<RepairOrderEntity?>(null) }
+    var orderForRepairedDialog by remember { mutableStateOf<RepairOrderEntity?>(null) }
+    var orderForReadyDialog by remember { mutableStateOf<RepairOrderEntity?>(null) }
+    var orderForIssueDialog by remember { mutableStateOf<RepairOrderEntity?>(null) }
+
+    val orders by remember(searchQuery) {
+        if (searchQuery.isBlank()) orderDao.getAllOrders()
+        else orderDao.searchOrders(searchQuery.trim())
+    }.collectAsState(initial = emptyList())
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "Нужно разрешение на камеру", Toast.LENGTH_SHORT).show()
+            scannerTarget = null
+        }
+    }
+
+    if (scannerTarget != null) {
+        QrScannerScreen(
+            onCodeScanned = { code ->
+                when (scannerTarget) {
+                    "SN" -> scannedSn = code
+                    "STICKER" -> scannedSticker = code
+                    "SEAL" -> scannedSealForIssue = code
+                    "SEARCH" -> searchQuery = code
+                }
+                scannerTarget = null
+            },
+            onDismiss = { scannerTarget = null }
+        )
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("39", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                            Text("kWt", fontWeight = FontWeight.ExtraBold)
+                            Spacer(Modifier.width(6.dp))
+                            Text("CRM", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("Калининград, ул. Гаражная, 2в", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showWarehouseDialog = true }) {
+                        Icon(Icons.Default.Inventory2, contentDescription = "Склад", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = { showIncomeDialog = true }) {
+                        Icon(Icons.Default.Payments, contentDescription = "Доход", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        scannerTarget = "SEARCH"
+                    }) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Поиск по QR")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    scannedSn = ""
+                    scannedSticker = ""
+                    showNewOrderDialog = true
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Новый заказ")
+            }
+        }
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding).padding(12.dp)) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Поиск: S/N, пломба, клиент, телефон...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Очистить")
+                        }
+                    }
+                },
+                singleLine = true
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(orders, key = { it.id }) { order ->
+                    OrderCardItem(
+                        order = order,
+                        onStatusChange = { newStatus ->
+                            when (newStatus) {
+                                OrderStatus.REPAIRED -> orderForRepairedDialog = order
+                                OrderStatus.READY -> {
+                                    val updated = order.copy(status = OrderStatus.READY)
+                                    scope.launch { orderDao.updateOrder(updated) }
+                                    orderForReadyDialog = updated
+                                }
+                                OrderStatus.ISSUED -> {
+                                    scannedSealForIssue = ""
+                                    orderForIssueDialog = order
+                                }
+                                else -> scope.launch { orderDao.updateOrder(order.copy(status = newStatus)) }
+                            }
+                        },
+                        onPrintIntake = {
+                            val file = pdfGen.generateIntakeActPdf(order)
+                            pdfGen.printOrSharePdf(file, "Акт приёма №${order.id}")
+                        },
+                        onPrintCompletion = {
+                            val file = pdfGen.generateCompletionActPdf(order)
+                            pdfGen.printOrSharePdf(file, "Акт работ №${order.id}")
+                        },
+                        onDelete = { scope.launch { orderDao.deleteOrder(order) } }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showWarehouseDialog) {
+        WarehouseDialog(warehouseDao = warehouseDao, onDismiss = { showWarehouseDialog = false })
+    }
+
+    if (showIncomeDialog) {
+        IncomeStatsDialog(orders = orders, onDismiss = { showIncomeDialog = false })
+    }
+
+    createdOrderForPrint?.let { created ->
+        AlertDialog(
+            onDismissRequest = { createdOrderForPrint = null },
+            title = { Text("Заказ №${created.id} принят!", fontWeight = FontWeight.Bold) },
+            text = { Text("Распечатать Акт приёма-передачи для клиента ${created.clientName}?") },
+            confirmButton = {
+                Button(onClick = {
+                    val file = pdfGen.generateIntakeActPdf(created)
+                    pdfGen.printOrSharePdf(file, "Акт приёма №${created.id}")
+                    createdOrderForPrint = null
+                }) { Text("Распечатать акт приёма") }
+            },
+            dismissButton = {
+                TextButton(onClick = { createdOrderForPrint = null }) { Text("Позже") }
+            }
+        )
+    }
+
+    orderForRepairedDialog?.let { target ->
+        RepairedDialog(
+            order = target,
+            warehouseDao = warehouseDao,
+            onDismiss = { orderForRepairedDialog = null },
+            onSaveRepaired = { updated ->
+                scope.launch { orderDao.updateOrder(updated) }
+                orderForRepairedDialog = null
+            }
+        )
+    }
+
+    orderForReadyDialog?.let { target ->
+        ReadyActionDialog(
+            order = target,
+            onDismiss = { orderForReadyDialog = null },
+            onPrintCompletionAct = { ord ->
+                val file = pdfGen.generateCompletionActPdf(ord)
+                pdfGen.printOrSharePdf(file, "Акт работ №${ord.id}")
+            }
+        )
+    }
+
+    orderForIssueDialog?.let { target ->
+        IssuePaymentDialog(
+            order = target,
+            scannedSeal = scannedSealForIssue,
+            onScanSealClick = {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                scannerTarget = "SEAL"
+            },
+            onDismiss = { orderForIssueDialog = null },
+            onConfirmIssue = { updated, printNow ->
+                scope.launch { orderDao.updateOrder(updated) }
+                orderForIssueDialog = null
+                if (printNow) {
+                    val file = pdfGen.generateCompletionActPdf(updated)
+                    pdfGen.printOrSharePdf(file, "Акт работ №${updated.id}")
+                }
+            }
+        )
+    }
+
+    if (showNewOrderDialog) {
+        NewOrderDialog(
+            scannedSn = scannedSn,
+            scannedSticker = scannedSticker,
+            onScanSnClick = {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                scannerTarget = "SN"
+            },
+            onScanStickerClick = {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                scannerTarget = "STICKER"
+            },
+            onDismiss = { showNewOrderDialog = false },
+            onSave = { newOrder ->
+                scope.launch {
+                    val newId = orderDao.insertOrder(newOrder)
+                    showNewOrderDialog = false
+                    createdOrderForPrint = newOrder.copy(id = newId)
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrderCardItem(
+    order: RepairOrderEntity,
+    onStatusChange: (OrderStatus) -> Unit,
+    onPrintIntake: () -> Unit,
+    onPrintCompletion: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy", Locale("ru")) }
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Заказ №${order.id} • ${dateFormat.format(Date(order.acceptedDate))}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.error)
+                }
+            }
+            Text("${order.deviceType} ${order.deviceModel}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (!order.factorySerialNumber.isNullOrBlank()) {
+                Text("S/N: ${order.factorySerialNumber}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (!order.intakeStickerCode.isNullOrBlank()) {
+                Text("Стикер приёмки: ${order.intakeStickerCode}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (!order.warrantySealCode.isNullOrBlank()) {
+                Text("Гарант. пломба: ${order.warrantySealCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            if (!order.videoFileName.isNullOrBlank()) {
+                Text("Видео осмотра: ${order.videoFileName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            }
+            Text("Клиент: ${order.clientName} (${order.clientPhone})", style = MaterialTheme.typography.bodyMedium)
+            if (order.clientDefectDescription.isNotBlank()) {
+                Text("Дефект: ${order.clientDefectDescription}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (order.workPerformed.isNotBlank()) {
+                Text("Работы: ${order.workPerformed}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (order.partsUsedSummary.isNotBlank()) {
+                Text(order.partsUsedSummary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (order.totalPrice > 0) {
+                val payInfo = if (order.paymentMethod != null) {
+                    " • Оплата: ${order.paymentMethod}${order.paymentBank?.let { " ($it)" } ?: ""}"
+                } else ""
+                Text("Сумма: ${order.totalPrice} ₽$payInfo", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(OrderStatus.entries) { status ->
+                    FilterChip(
+                        selected = order.status == status,
+                        onClick = { onStatusChange(status) },
+                        label = { Text(status.title, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onPrintIntake,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Акт приёма", style = MaterialTheme.typography.labelSmall)
+                }
+                OutlinedButton(
+                    onClick = onPrintCompletion,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Акт работ", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -58,217 +386,11 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BatteryCrmApp(db: AppDatabase) {
-    val context = LocalContext.current
-    val pdfGen = remember { PdfDocumentGenerator(context) }
-    val dao = db.orderDao()
-    val orders by dao.getAllOrders().collectAsState(initial = emptyList())
-    val scope = rememberCoroutineScope()
-
-    var showNewOrderDialog by remember { mutableStateOf(false) }
-    var showIncomeDialog by remember { mutableStateOf(false) }
-    var justCreatedOrder by remember { mutableStateOf<RepairOrderEntity?>(null) }
-    var readyActionOrder by remember { mutableStateOf<RepairOrderEntity?>(null) }
-    var issueOrderTarget by remember { mutableStateOf<RepairOrderEntity?>(null) }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Battery CRM") },
-                actions = {
-                    IconButton(onClick = { showIncomeDialog = true }) {
-                        Icon(Icons.Default.Payments, contentDescription = "Доход")
-                    }
-                }
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { showNewOrderDialog = true }) {
-                Icon(Icons.Default.Add, contentDescription = "Принять")
-            }
-        }
-    ) { padding ->
-        if (orders.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("Нет заказов. Нажмите + для приёмки.")
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(orders) { order ->
-                    OrderCard(
-                        order = order,
-                        onStatusChange = { newStatus ->
-                            when (newStatus) {
-                                OrderStatus.READY -> {
-                                    val updated = order.copy(status = OrderStatus.READY)
-                                    scope.launch { dao.updateOrder(updated) }
-                                    readyActionOrder = updated
-                                }
-                                OrderStatus.ISSUED -> {
-                                    issueOrderTarget = order
-                                }
-                                else -> {
-                                    scope.launch { dao.updateOrder(order.copy(status = newStatus)) }
-                                }
-                            }
-                        },
-                        onPrintIntake = {
-                            val file = pdfGen.generateIntakeActPdf(order)
-                            pdfGen.printPdfFile(file, "Акт приёма №${order.id}")
-                        },
-                        onPrintCompletion = {
-                            val file = pdfGen.generateCompletionActPdf(order)
-                            pdfGen.printPdfFile(file, "Акт работ №${order.id}")
-                        }
-                    )
-                }
-            }
-        }
-
-        if (showNewOrderDialog) {
-            NewOrderDialog(
-                onDismiss = { showNewOrderDialog = false },
-                onSave = { newOrder ->
-                    scope.launch {
-                        val id = dao.insertOrder(newOrder)
-                        showNewOrderDialog = false
-                        justCreatedOrder = newOrder.copy(id = id)
-                    }
-                }
-            )
-        }
-
-        justCreatedOrder?.let { savedOrder ->
-            AlertDialog(
-                onDismissRequest = { justCreatedOrder = null },
-                title = { Text("Заказ №${savedOrder.id} принят") },
-                text = { Text("Оборудование внесено в базу. Распечатать Акт приёма-передачи?") },
-                confirmButton = {
-                    Button(onClick = {
-                        val file = pdfGen.generateIntakeActPdf(savedOrder)
-                        pdfGen.printPdfFile(file, "Акт приёма №${savedOrder.id}")
-                        justCreatedOrder = null
-                    }) { Text("Распечатать акт приёма") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { justCreatedOrder = null }) { Text("Позже") }
-                }
-            )
-        }
-
-        readyActionOrder?.let { readyOrder ->
-            AlertDialog(
-                onDismissRequest = { readyActionOrder = null },
-                title = { Text("Заказ №${readyOrder.id} готов к выдаче") },
-                text = { Text("Выберите дальнейшее действие для клиента ${readyOrder.clientName}:") },
-                confirmButton = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${readyOrder.clientPhone}"))
-                                context.startActivity(intent)
-                            }
-                        ) { Text("Позвонить клиенту (${readyOrder.clientPhone})") }
-
-                        OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                val file = pdfGen.generateCompletionActPdf(readyOrder)
-                                pdfGen.printPdfFile(file, "Акт работ №${readyOrder.id}")
-                                readyActionOrder = null
-                            }
-                        ) { Text("Распечатать Акт выполненных работ") }
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { readyActionOrder = null }) { Text("Закрыть") }
-                }
-            )
-        }
-
-        issueOrderTarget?.let { target ->
-            IssuePaymentDialog(
-                order = target,
-                onDismiss = { issueOrderTarget = null },
-                onConfirmIssue = { updatedOrder, shouldPrint ->
-                    scope.launch {
-                        dao.updateOrder(updatedOrder)
-                        issueOrderTarget = null
-                        if (shouldPrint) {
-                            val file = pdfGen.generateCompletionActPdf(updatedOrder)
-                            pdfGen.printPdfFile(file, "Акт работ №${updatedOrder.id}")
-                        }
-                    }
-                }
-            )
-        }
-
-        if (showIncomeDialog) {
-            IncomeStatsDialog(orders = orders, onDismiss = { showIncomeDialog = false })
-        }
-    }
-}
-
-@Composable
-fun OrderCard(
-    order: RepairOrderEntity,
-    onStatusChange: (OrderStatus) -> Unit,
-    onPrintIntake: () -> Unit,
-    onPrintCompletion: () -> Unit
-) {
-    val sdf = remember { SimpleDateFormat("dd.MM.yyyy", Locale("ru")) }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Заказ №${order.id} • ${sdf.format(Date(order.acceptedDate))}", fontWeight = FontWeight.Bold)
-                if (order.totalPrice > 0) {
-                    Text("${order.totalPrice} ₽", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Text("${order.deviceType} ${order.deviceModel}", style = MaterialTheme.typography.titleMedium)
-            val idText = order.factorySerialNumber ?: order.intakeStickerCode?.let { "Стикер №$it" } ?: "Без S/N"
-            Text("S/N: $idText", style = MaterialTheme.typography.bodySmall)
-            Text("Клиент: ${order.clientName} (${order.clientPhone})", style = MaterialTheme.typography.bodyMedium)
-            if (order.clientDefectDescription.isNotBlank()) {
-                Text("Дефект: ${order.clientDefectDescription}", style = MaterialTheme.typography.bodySmall)
-            }
-            if (!order.videoFileName.isNullOrBlank()) {
-                Text("Видео: ${order.videoFileName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-            }
-            if (order.status == OrderStatus.ISSUED && !order.paymentMethod.isNullOrBlank()) {
-                val payInfo = if (order.paymentMethod == "Карта" && !order.paymentBank.isNullOrBlank()) {
-                    "Оплата: Карта (${order.paymentBank})"
-                } else {
-                    "Оплата: ${order.paymentMethod}"
-                }
-                Text(payInfo, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            }
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(OrderStatus.values()) { st ->
-                    FilterChip(
-                        selected = order.status == st,
-                        onClick = { if (order.status != st) onStatusChange(st) },
-                        label = { Text(st.title) }
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onPrintIntake) { Text("Акт приёма") }
-                OutlinedButton(onClick = onPrintCompletion) { Text("Акт работ") }
-            }
-        }
-    }
-}
-
-@Composable
 fun NewOrderDialog(
+    scannedSn: String,
+    scannedSticker: String,
+    onScanSnClick: () -> Unit,
+    onScanStickerClick: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (RepairOrderEntity) -> Unit
 ) {
@@ -278,140 +400,136 @@ fun NewOrderDialog(
     var deviceType by rememberSaveable { mutableStateOf("") }
     var deviceModel by rememberSaveable { mutableStateOf("") }
     var serialNumber by rememberSaveable { mutableStateOf("") }
-    var isInternalSticker by rememberSaveable { mutableStateOf(false) }
+    var stickerCode by rememberSaveable { mutableStateOf("") }
     var defect by rememberSaveable { mutableStateOf("") }
-    var condition by rememberSaveable { mutableStateOf("") }
-    var savedVideoName by rememberSaveable { mutableStateOf("") }
+    var visualNotes by rememberSaveable { mutableStateOf("") }
+    var recordedVideoName by rememberSaveable { mutableStateOf("") }
     var pendingVideoName by rememberSaveable { mutableStateOf("") }
-    var voltage by rememberSaveable { mutableStateOf("") }
     var hasCharger by rememberSaveable { mutableStateOf(false) }
+    var voltage by rememberSaveable { mutableStateOf("") }
     var hasMoisture by rememberSaveable { mutableStateOf(false) }
     var wasOpened by rememberSaveable { mutableStateOf(false) }
     var isSwollen by rememberSaveable { mutableStateOf(false) }
 
-    var showScanner by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(scannedSn) {
+        if (scannedSn.isNotBlank()) serialNumber = scannedSn
+    }
+    LaunchedEffect(scannedSticker) {
+        if (scannedSticker.isNotBlank()) stickerCode = scannedSticker
+    }
 
     val videoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CaptureVideo()
     ) { success ->
         if (success && pendingVideoName.isNotBlank()) {
-            savedVideoName = pendingVideoName
-            Toast.makeText(context, "Видео сохранено: $pendingVideoName", Toast.LENGTH_SHORT).show()
+            recordedVideoName = pendingVideoName
+            if (visualNotes.isBlank()) {
+                visualNotes = "Видеофиксация: $pendingVideoName"
+            }
+            Toast.makeText(context, "Видео сохранено: $pendingVideoName", Toast.LENGTH_LONG).show()
         }
     }
 
     fun startVideoRecording() {
-        val safeOwner = clientName.trim().ifBlank { "Client" }.replace(Regex("[^a-zA-Zа-яА-Я0-9]"), "_")
-        val safeSn = serialNumber.trim().ifBlank { "NoSN" }.replace(Regex("[^a-zA-Zа-яА-Я0-9]"), "_")
-        val stamp = SimpleDateFormat("ddMMyyyy_HHmm", Locale("ru")).format(Date())
+        val safeOwner = clientName.trim().ifBlank { "БезИмени" }.replace(Regex("[^a-zA-Zа-яА-Я0-9_-]"), "_")
+        val safeSn = (serialNumber.ifBlank { stickerCode }).trim().ifBlank { "БезSN" }.replace(Regex("[^a-zA-Zа-яА-Я0-9_-]"), "_")
+        val stamp = SimpleDateFormat("ddMMyyyy_HHmm", Locale.getDefault()).format(Date())
         val fileName = "${safeOwner}_${safeSn}_${stamp}.mp4"
         pendingVideoName = fileName
 
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/BatteryCRM")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/39kWt_CRM")
+            }
         }
-        val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+        val uri: Uri? = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
         if (uri != null) {
             videoLauncher.launch(uri)
+        } else {
+            Toast.makeText(context, "Не удалось создать видеофайл", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    val qrPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) showScanner = true }
-
-    val videoPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) startVideoRecording() }
-
-    if (showScanner) {
-        QrScannerScreen(
-            onCodeScanned = { code ->
-                serialNumber = code
-                showScanner = false
-            },
-            onDismiss = { showScanner = false }
-        )
-        return
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Приёмка оборудования") },
+        title = { Text("Приёмка оборудования 39kWt", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(value = clientName, onValueChange = { clientName = it }, label = { Text("Клиент (ФИО / ООО)") })
+                OutlinedTextField(value = clientName, onValueChange = { clientName = it }, label = { Text("ФИО клиента *") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = clientPhone,
                     onValueChange = { clientPhone = it },
-                    label = { Text("Телефон") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                    label = { Text("Телефон *") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(value = deviceType, onValueChange = { deviceType = it }, label = { Text("Тип (Самокат, АКБ, Пылесос)") })
-                OutlinedTextField(value = deviceModel, onValueChange = { deviceModel = it }, label = { Text("Производитель / Модель") })
+                OutlinedTextField(value = deviceType, onValueChange = { deviceType = it }, label = { Text("Тип техники (Пылесос / Самокат / АКБ)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = deviceModel, onValueChange = { deviceModel = it }, label = { Text("Модель (Dyson V10 / Ninebot Max) *") }, modifier = Modifier.fillMaxWidth())
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = serialNumber,
                         onValueChange = { serialNumber = it },
-                        label = { Text("S/N или стикер") },
+                        label = { Text("Заводской S/N") },
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = {
-                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                        if (granted) showScanner = true else qrPermLauncher.launch(Manifest.permission.CAMERA)
-                    }) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать QR")
+                    IconButton(onClick = onScanSnClick) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать S/N")
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = stickerCode,
+                        onValueChange = { stickerCode = it },
+                        label = { Text("Стикер приёмки (QR)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onScanStickerClick) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать стикер")
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = isInternalSticker, onCheckedChange = { isInternalSticker = it })
-                    Text("Заводской S/N отсутствует (наклеен стикер)")
-                }
-
-                OutlinedTextField(value = defect, onValueChange = { defect = it }, label = { Text("Дефект со слов клиента") })
+                OutlinedTextField(value = defect, onValueChange = { defect = it }, label = { Text("Заявленный дефект") }, modifier = Modifier.fillMaxWidth())
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        value = condition,
-                        onValueChange = { condition = it },
+                        value = visualNotes,
+                        onValueChange = { visualNotes = it },
                         label = { Text("Внешний вид / царапины") },
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = {
-                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                        if (granted) startVideoRecording() else videoPermLauncher.launch(Manifest.permission.CAMERA)
-                    }) {
-                        Icon(Icons.Default.Videocam, contentDescription = "Снять видео")
+                    IconButton(onClick = { startVideoRecording() }) {
+                        Icon(Icons.Default.Videocam, contentDescription = "Снять видео осмотра", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-                if (savedVideoName.isNotBlank()) {
-                    Text("Видео записано: $savedVideoName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                if (recordedVideoName.isNotBlank()) {
+                    Text("Видео: $recordedVideoName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
 
                 OutlinedTextField(
                     value = voltage,
                     onValueChange = { voltage = it },
-                    label = { Text("Напряжение АКБ на входе (В)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    label = { Text("Напряжение на клеммах (В)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
                 )
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = hasCharger, onCheckedChange = { hasCharger = it })
-                    Text("Сдано с зарядным устройством (ЗУ)")
+                    Text("Сдано с зарядным устройством")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = hasMoisture, onCheckedChange = { hasMoisture = it })
-                    Text("Следы влаги / коррозии")
+                    Text("Следы влаги / залития")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = wasOpened, onCheckedChange = { wasOpened = it })
-                    Text("Следы вскрытия до сервиса")
+                    Text("Следы вскрытия до СЦ")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = isSwollen, onCheckedChange = { isSwollen = it })
@@ -420,203 +538,30 @@ fun NewOrderDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (clientName.isNotBlank() && deviceModel.isNotBlank()) {
-                    onSave(
-                        RepairOrderEntity(
-                            clientName = clientName.trim(),
-                            clientPhone = clientPhone.trim(),
-                            deviceType = deviceType.trim(),
-                            deviceModel = deviceModel.trim(),
-                            factorySerialNumber = if (!isInternalSticker && serialNumber.isNotBlank()) serialNumber.trim() else null,
-                            intakeStickerCode = if (isInternalSticker && serialNumber.isNotBlank()) serialNumber.trim() else null,
-                            clientDefectDescription = defect.trim(),
-                            visualConditionNotes = condition.trim(),
-                            videoFileName = savedVideoName.ifBlank { null },
-                            inputVoltage = voltage.replace(',', '.').toFloatOrNull(),
-                            hasCharger = hasCharger,
-                            hasMoistureTraces = hasMoisture,
-                            wasOpenedBefore = wasOpened,
-                            isBatterySwollen = isSwollen
-                        )
-                    )
-                }
-            }) { Text("Принять") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun IssuePaymentDialog(
-    order: RepairOrderEntity,
-    onDismiss: () -> Unit,
-    onConfirmIssue: (RepairOrderEntity, Boolean) -> Unit
-) {
-    val context = LocalContext.current
-    var workPerformed by rememberSaveable { mutableStateOf(order.workPerformed) }
-    var totalPrice by rememberSaveable { mutableStateOf(if (order.totalPrice > 0) order.totalPrice.toString() else "") }
-    var warrantySeal by rememberSaveable { mutableStateOf(order.warrantySealCode ?: "") }
-    var warrantyWorkDays by rememberSaveable { mutableStateOf(order.warrantyWorkDays.toString()) }
-    var warrantyPartsDays by rememberSaveable { mutableStateOf(order.warrantyPartsDays.toString()) }
-    var paymentMethod by rememberSaveable { mutableStateOf("Карта") }
-    var selectedBank by rememberSaveable { mutableStateOf("Т-Банк") }
-    var customBank by rememberSaveable { mutableStateOf("") }
-    var showSealScanner by rememberSaveable { mutableStateOf(false) }
-
-    val banks = listOf("Т-Банк", "Сбер", "Альфа", "ВТБ", "Озон", "Другой")
-
-    val permLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) showSealScanner = true }
-
-    if (showSealScanner) {
-        QrScannerScreen(
-            title = "Сканируйте гарантийную пломбу",
-            onCodeScanned = { code ->
-                warrantySeal = code
-                showSealScanner = false
-            },
-            onDismiss = { showSealScanner = false }
-        )
-        return
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Выдача и оплата (Заказ №${order.id})") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = workPerformed,
-                    onValueChange = { workPerformed = it },
-                    label = { Text("Выполненные работы и запчасти") },
-                    minLines = 2
-                )
-                OutlinedTextField(
-                    value = totalPrice,
-                    onValueChange = { totalPrice = it },
-                    label = { Text("Сумма к оплате (₽)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = warrantySeal,
-                        onValueChange = { warrantySeal = it },
-                        label = { Text("Гарантийная пломба №") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = {
-                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                        if (granted) showSealScanner = true else permLauncher.launch(Manifest.permission.CAMERA)
-                    }) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать пломбу")
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = warrantyWorkDays,
-                        onValueChange = { warrantyWorkDays = it },
-                        label = { Text("Гарантия работы (дн)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = warrantyPartsDays,
-                        onValueChange = { warrantyPartsDays = it },
-                        label = { Text("Гарантия запчасти (дн)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Text("Способ оплаты:", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = paymentMethod == "Наличные",
-                        onClick = { paymentMethod = "Наличные" },
-                        label = { Text("Наличные") }
-                    )
-                    FilterChip(
-                        selected = paymentMethod == "Карта",
-                        onClick = { paymentMethod = "Карта" },
-                        label = { Text("Карта / Перевод") }
-                    )
-                }
-
-                if (paymentMethod == "Карта") {
-                    Text("Банк получателя:", style = MaterialTheme.typography.bodySmall)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(banks) { bank ->
-                            FilterChip(
-                                selected = selectedBank == bank,
-                                onClick = { selectedBank = bank },
-                                label = { Text(bank) }
+            Button(
+                onClick = {
+                    if (clientName.isNotBlank() && deviceModel.isNotBlank()) {
+                        onSave(
+                            RepairOrderEntity(
+                                clientName = clientName.trim(),
+                                clientPhone = clientPhone.trim(),
+                                deviceType = deviceType.trim().ifBlank { "АКБ / Техника" },
+                                deviceModel = deviceModel.trim(),
+                                factorySerialNumber = serialNumber.trim().ifBlank { null },
+                                intakeStickerCode = stickerCode.trim().ifBlank { null },
+                                clientDefectDescription = defect.trim(),
+                                visualConditionNotes = visualNotes.trim(),
+                                videoFileName = recordedVideoName.ifBlank { null },
+                                hasCharger = hasCharger,
+                                inputVoltage = voltage.replace(',', '.').toFloatOrNull(),
+                                hasMoistureTraces = hasMoisture,
+                                wasOpenedBefore = wasOpened,
+                                isBatterySwollen = isSwollen
                             )
-                        }
-                    }
-                    if (selectedBank == "Другой") {
-                        OutlinedTextField(
-                            value = customBank,
-                            onValueChange = { customBank = it },
-                            label = { Text("Название банка") }
                         )
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        val finalBank = if (paymentMethod == "Карта") {
-                            if (selectedBank == "Другой") customBank.trim() else selectedBank
-                        } else null
-
-                        val updated = order.copy(
-                            status = OrderStatus.ISSUED,
-                            issuedDate = System.currentTimeMillis(),
-                            workPerformed = workPerformed.trim(),
-                            totalPrice = totalPrice.toIntOrNull() ?: 0,
-                            warrantySealCode = warrantySeal.trim().ifBlank { null },
-                            warrantyWorkDays = warrantyWorkDays.toIntOrNull() ?: 30,
-                            warrantyPartsDays = warrantyPartsDays.toIntOrNull() ?: 30,
-                            paymentMethod = paymentMethod,
-                            paymentBank = finalBank
-                        )
-                        onConfirmIssue(updated, true)
-                    }
-                ) { Text("Выдать и распечатать Акт") }
-
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        val finalBank = if (paymentMethod == "Карта") {
-                            if (selectedBank == "Другой") customBank.trim() else selectedBank
-                        } else null
-
-                        val updated = order.copy(
-                            status = OrderStatus.ISSUED,
-                            issuedDate = System.currentTimeMillis(),
-                            workPerformed = workPerformed.trim(),
-                            totalPrice = totalPrice.toIntOrNull() ?: 0,
-                            warrantySealCode = warrantySeal.trim().ifBlank { null },
-                            warrantyWorkDays = warrantyWorkDays.toIntOrNull() ?: 30,
-                            warrantyPartsDays = warrantyPartsDays.toIntOrNull() ?: 30,
-                            paymentMethod = paymentMethod,
-                            paymentBank = finalBank
-                        )
-                        onConfirmIssue(updated, false)
-                    }
-                ) { Text("Выдать без печати") }
-            }
+            ) { Text("Принять") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Отмена") }
