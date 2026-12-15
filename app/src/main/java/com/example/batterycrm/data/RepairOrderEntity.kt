@@ -5,10 +5,9 @@ import androidx.room.PrimaryKey
 
 enum class OrderStatus(val title: String) {
     ACCEPTED("Принят"),
-    DIAGNOSTICS("Диагностика"),
-    APPROVAL("Согласование"),
+    APPROVED("Согласован"),
     IN_PROGRESS("В работе"),
-    READY("Готов"),
+    READY("Готов к выдаче"),
     ISSUED("Выдан")
 }
 
@@ -28,17 +27,18 @@ data class RepairOrderEntity(
     val warrantySealCode: String? = null,
     val clientDefectDescription: String = "",
     val visualConditionNotes: String = "",
+    val videoFileName: String? = null,
     val hasCharger: Boolean = false,
     val inputVoltage: Float? = null,
     val hasMoistureTraces: Boolean = false,
     val wasOpenedBefore: Boolean = false,
     val isBatterySwollen: Boolean = false,
-    val intakePhotoPaths: String = "",
     val clientSignaturePath: String? = null,
-    val masterTechNotes: String = "",
     val workPerformed: String = "",
     val totalPrice: Int = 0,
     val warrantyWorkDays: Int = 30,
     val warrantyPartsDays: Int = 30,
+    val paymentMethod: String? = null,
+    val paymentBank: String? = null,
     val status: OrderStatus = OrderStatus.ACCEPTED
 )
