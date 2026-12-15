@@ -161,6 +161,7 @@ class PdfDocumentGenerator(private val context: Context) {
 
         val dir = File(context.filesDir, "pdfs").apply { mkdirs() }
         val file = File(dir, "Akt_Priema_${order.id}.pdf")
+        pdfDocument.finishPage(page)
         FileOutputStream(file).use { pdfDocument.writeTo(it) }
         pdfDocument.close()
         return file
@@ -269,6 +270,7 @@ class PdfDocumentGenerator(private val context: Context) {
 
         val dir = File(context.filesDir, "pdfs").apply { mkdirs() }
         val file = File(dir, "Akt_Vypolnennyh_Rabot_${order.id}.pdf")
+        pdfDocument.finishPage(page)
         FileOutputStream(file).use { pdfDocument.writeTo(it) }
         pdfDocument.close()
         return file

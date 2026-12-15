@@ -21,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -285,19 +287,24 @@ fun BatteryCrmApp(orderDao: RepairOrderDao, warehouseDao: WarehouseDao) {
         }
 
         if (scannerTarget != null) {
-            Surface(modifier = Modifier.fillMaxSize()) {
-                QrScannerScreen(
-                    onCodeScanned = { code ->
-                        when (scannerTarget) {
-                            "SN" -> scannedSn = code
-                            "STICKER" -> scannedSticker = code
-                            "SEAL" -> scannedSealForIssue = code
-                            "SEARCH" -> searchQuery = code
-                        }
-                        scannerTarget = null
-                    },
-                    onDismiss = { scannerTarget = null }
-                )
+            Dialog(
+                onDismissRequest = { scannerTarget = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    QrScannerScreen(
+                        onCodeScanned = { code ->
+                            when (scannerTarget) {
+                                "SN" -> scannedSn = code
+                                "STICKER" -> scannedSticker = code
+                                "SEAL" -> scannedSealForIssue = code
+                                "SEARCH" -> searchQuery = code
+                            }
+                            scannerTarget = null
+                        },
+                        onDismiss = { scannerTarget = null }
+                    )
+                }
             }
         }
     }
