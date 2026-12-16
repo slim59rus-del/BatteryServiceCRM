@@ -407,18 +407,16 @@ fun OrderCardItem(
             if (!order.warrantySealCode.isNullOrBlank()) Text("Гарант. пломба: ${order.warrantySealCode}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             if (!order.videoFileName.isNullOrBlank()) Text("Видео осмотра: ${order.videoFileName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Клиент: ${order.clientName} ", style = MaterialTheme.typography.bodyMedium)
-                if (order.clientPhone.isNotBlank()) {
-                    Text(
-                        text = "(${order.clientPhone})",
-                        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable {
-                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${order.clientPhone}")))
-                        }
-                    )
-                }
+            Text("Клиент: ${order.clientName}", style = MaterialTheme.typography.bodyMedium)
+            if (order.clientPhone.isNotBlank()) {
+                Text(
+                    text = "Тел.: ${order.clientPhone}",
+                    style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable {
+                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${order.clientPhone}")))
+                    }
+                )
             }
 
             if (order.clientDefectDescription.isNotBlank()) Text("Дефект: ${order.clientDefectDescription}", style = MaterialTheme.typography.bodySmall)
