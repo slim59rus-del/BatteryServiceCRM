@@ -35,9 +35,15 @@ fun RepairedDialog(
     val scope = rememberCoroutineScope()
 
     var workText by remember { mutableStateOf(order.workPerformed) }
-    var priceText by remember { mutableStateOf(if (order.totalPrice > 0) order.totalPrice.toString() else "") }
+    var workPriceText by remember { mutableStateOf(if (order.totalPrice > 0) order.totalPrice.toString() else "") }
     var selectedPartCounts by remember { mutableStateOf(mapOf<Long, Int>()) }
     var showPartsPicker by remember { mutableStateOf(false) }
+
+    val partsTotalCost = selectedPartCounts.entries.sumOf { (partId, qty) ->
+        (parts.find { it.id == partId }?.price ?: 0) * qty
+    }
+    val workCost = workPriceText.toIntOrNull() ?: 0
+    val grandTotal = workCost + partsTotalCost
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -55,9 +61,9 @@ fun RepairedDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = priceText,
-                    onValueChange = { priceText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Итоговая сумма ремонта (₽)") },
+                    value = workPriceText,
+                    onValueChange = { workPriceText = it.filter { c -> c.isDigit() } },
+                    label = { Text("Стоимость работы мастера (₽)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -101,13 +107,14 @@ fun RepairedDialog(
 
                 val chosen = selectedPartCounts.filter { it.value > 0 }
                 if (chosen.isNotEmpty()) {
-                    Text("Выбрано со склада:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Выбрано со склада (на $partsTotalCost ₽):", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     chosen.forEach { (partId, qty) ->
                         parts.find { it.id == partId }?.let { p ->
-                            Text("• ${p.name} — $qty шт.", style = MaterialTheme.typography.bodySmall)
+                            Text("• ${p.name} — $qty шт. × ${p.price} ₽ = ${qty * p.price} ₽", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
+                Text("ИТОГО (Работа + Запчасти): $grandTotal ₽", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
         },
         confirmButton = {
@@ -116,7 +123,7 @@ fun RepairedDialog(
                     val summaryLines = mutableListOf<String>()
                     selectedPartCounts.filter { it.value > 0 }.forEach { (partId, qty) ->
                         parts.find { it.id == partId }?.let { p ->
-                            summaryLines.add("Запчасть: ${p.name} ($qty шт.)")
+                            summaryLines.add("Запчасть: ${p.name} ($qty шт. × ${p.price} ₽)")
                             warehouseDao.updatePart(p.copy(quantity = (p.quantity - qty).coerceAtLeast(0)))
                         }
                     }
@@ -128,11 +135,11 @@ fun RepairedDialog(
                             status = OrderStatus.REPAIRED,
                             workPerformed = workText.trim().ifBlank { "Диагностика и ремонт аккумуляторной техники" },
                             partsUsedSummary = combinedParts,
-                            totalPrice = priceText.toIntOrNull() ?: order.totalPrice
+                            totalPrice = grandTotal
                         )
                     )
                 }
-            }) { Text("Сохранить") }
+            }) { Text("Сохранить ($grandTotal ₽)") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Отмена") }
@@ -212,57 +219,21 @@ fun IssuePaymentDialog(
             Column {
                 Text("Выдача и оплата (Заказ №${order.id})", fontWeight = FontWeight.Bold)
                 if (order.totalPrice > 0) {
-                    Text(
-                        "К оплате: ${order.totalPrice} ₽",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Text("К оплате: ${order.totalPrice} ₽", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
         },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = workText,
-                    onValueChange = { workText = it },
-                    label = { Text("Выполненные работы") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = priceText,
-                    onValueChange = { priceText = it.filter { c -> c.isDigit() } },
-                    label = { Text("Сумма к оплате (₽)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = workText, onValueChange = { workText = it }, label = { Text("Выполненные работы") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = priceText, onValueChange = { priceText = it.filter { c -> c.isDigit() } }, label = { Text("Сумма к оплате (₽)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = sealCode,
-                        onValueChange = { sealCode = it },
-                        label = { Text("Гарантийная пломба №") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = onScanSealClick) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать пломбу")
-                    }
+                    OutlinedTextField(value = sealCode, onValueChange = { sealCode = it }, label = { Text("Гарантийная пломба №") }, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onScanSealClick) { Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать пломбу") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = wWork,
-                        onValueChange = { wWork = it.filter { c -> c.isDigit() } },
-                        label = { Text("Гар. работы (дн)") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = wParts,
-                        onValueChange = { wParts = it.filter { c -> c.isDigit() } },
-                        label = { Text("Гар. запчасти (дн)") },
-                        modifier = Modifier.weight(1f)
-                    )
+                    OutlinedTextField(value = wWork, onValueChange = { wWork = it.filter { c -> c.isDigit() } }, label = { Text("Гар. работы (дн)") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = wParts, onValueChange = { wParts = it.filter { c -> c.isDigit() } }, label = { Text("Гар. запчасти (дн)") }, modifier = Modifier.weight(1f))
                 }
                 Text("Способ оплаты:", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -271,61 +242,39 @@ fun IssuePaymentDialog(
                 }
                 if (payMethod == "Карта") {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        banks.take(3).forEach { b ->
-                            FilterChip(selected = bankName == b, onClick = { bankName = b }, label = { Text(b) })
-                        }
+                        banks.take(3).forEach { b -> FilterChip(selected = bankName == b, onClick = { bankName = b }, label = { Text(b) }) }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        banks.drop(3).forEach { b ->
-                            FilterChip(selected = bankName == b, onClick = { bankName = b }, label = { Text(b) })
-                        }
+                        banks.drop(3).forEach { b -> FilterChip(selected = bankName == b, onClick = { bankName = b }, label = { Text(b) }) }
                     }
-                    OutlinedTextField(
-                        value = bankName,
-                        onValueChange = { bankName = it },
-                        label = { Text("Банк получателя") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    OutlinedTextField(value = bankName, onValueChange = { bankName = it }, label = { Text("Банк получателя") }, modifier = Modifier.fillMaxWidth())
                 }
                 Button(
                     onClick = {
-                        val updated = order.copy(
-                            status = OrderStatus.ISSUED,
-                            issuedDate = System.currentTimeMillis(),
-                            workPerformed = workText.trim(),
-                            totalPrice = priceText.toIntOrNull() ?: order.totalPrice,
+                        onConfirmIssue(order.copy(
+                            status = OrderStatus.ISSUED, issuedDate = System.currentTimeMillis(),
+                            workPerformed = workText.trim(), totalPrice = priceText.toIntOrNull() ?: order.totalPrice,
                             warrantySealCode = sealCode.trim().ifBlank { null },
-                            warrantyWorkDays = wWork.toIntOrNull() ?: 30,
-                            warrantyPartsDays = wParts.toIntOrNull() ?: 30,
-                            paymentMethod = payMethod,
-                            paymentBank = if (payMethod == "Карта") bankName.trim() else null
-                        )
-                        onConfirmIssue(updated, true)
+                            warrantyWorkDays = wWork.toIntOrNull() ?: 30, warrantyPartsDays = wParts.toIntOrNull() ?: 30,
+                            paymentMethod = payMethod, paymentBank = if (payMethod == "Карта") bankName.trim() else null
+                        ), true)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Выдать и распечатать Акт") }
-
                 OutlinedButton(
                     onClick = {
-                        val updated = order.copy(
-                            status = OrderStatus.ISSUED,
-                            issuedDate = System.currentTimeMillis(),
-                            workPerformed = workText.trim(),
-                            totalPrice = priceText.toIntOrNull() ?: order.totalPrice,
+                        onConfirmIssue(order.copy(
+                            status = OrderStatus.ISSUED, issuedDate = System.currentTimeMillis(),
+                            workPerformed = workText.trim(), totalPrice = priceText.toIntOrNull() ?: order.totalPrice,
                             warrantySealCode = sealCode.trim().ifBlank { null },
-                            warrantyWorkDays = wWork.toIntOrNull() ?: 30,
-                            warrantyPartsDays = wParts.toIntOrNull() ?: 30,
-                            paymentMethod = payMethod,
-                            paymentBank = if (payMethod == "Карта") bankName.trim() else null
-                        )
-                        onConfirmIssue(updated, false)
+                            warrantyWorkDays = wWork.toIntOrNull() ?: 30, warrantyPartsDays = wParts.toIntOrNull() ?: 30,
+                            paymentMethod = payMethod, paymentBank = if (payMethod == "Карта") bankName.trim() else null
+                        ), false)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Выдать без печати") }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }

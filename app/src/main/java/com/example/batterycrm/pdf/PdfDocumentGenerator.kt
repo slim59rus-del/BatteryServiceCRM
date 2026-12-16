@@ -14,6 +14,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.batterycrm.data.RepairOrderEntity
 import java.io.File
@@ -105,11 +106,18 @@ class PdfDocumentGenerator(private val context: Context) {
             if (!order.videoFileName.isNullOrBlank()) append(" (Видео: ${order.videoFileName})")
         }
 
+        val kitAndSerials = buildString {
+            append(order.accessoriesNotes.ifBlank { "Только основное устройство" })
+            if (order.extraSerialsText.isNotBlank()) {
+                append(" | Доп. S/N: ${order.extraSerialsText.replace("\n", "; ")}")
+            }
+        }
+
         val intakeRows = listOf(
             "1" to ("Заявленный дефект (со слов заказчика)" to order.clientDefectDescription.ifBlank { "Не указан" }),
             "2" to ("Внешнее состояние корпуса / пломбы" to visualNotes),
             "3" to ("Состояние АКБ и силовой части" to batteryDiagnostics),
-            "4" to ("Комплектность при сдаче" to if (order.hasCharger) "Устройство + зарядное устройство (ЗУ)" else "Только устройство (без ЗУ)")
+            "4" to ("Комплектность и доп. S/N узлов" to kitAndSerials)
         )
 
         val col1 = left; val col2 = left + 28f; val col3 = left + 235f; val rowH = 25f
@@ -159,9 +167,9 @@ class PdfDocumentGenerator(private val context: Context) {
 
         drawBottomSignatures(canvas, left, midCol, y, "ЗАКАЗЧИК СДАЛ (ПОДПИСЬ / ФИО)", "ИСПОЛНИТЕЛЬ ПРИНЯЛ (ПОДПИСЬ / ФИО)", order.clientName, master.shortName)
 
-        val dir = File(context.filesDir, "pdfs").apply { mkdirs() }
-        val file = File(dir, "Akt_Priema_${order.id}.pdf")
         pdfDocument.finishPage(page)
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val file = File(dir, "Akt_Priema_${order.id}.pdf")
         FileOutputStream(file).use { pdfDocument.writeTo(it) }
         pdfDocument.close()
         return file
@@ -261,16 +269,16 @@ class PdfDocumentGenerator(private val context: Context) {
         canvas.drawText("☐ претензий по объёму, качеству выполненных работ и внешнему состоянию устройства не имеет;", left, y, legalTextPaint)
         y += 13f
         canvas.drawText("☐ имеет замечания при приёмке (если замечание не указано здесь, сослаться на него позже как на явный недостаток нельзя — п. 2", left, y, legalTextPaint)
-        y += 10.5f; canvas.drawText("   ст. 720 ГК РФ):", left, y, legalTextPaint); y += 16f
-        canvas.drawLine(left, y, right, y, thinLinePaint); y += 13f
+        y += 10.5f; canvas.drawText("   ст. 720 ГК РФ):", left, y, legalTextPaint)
+        y += 16f; canvas.drawLine(left, y, right, y, thinLinePaint); y += 13f
         canvas.drawText("Подписание акта не лишает заказчика прав по гарантии и в отношении недостатков, которые не могли быть обнаружены при обычной", left, y, legalTextPaint)
         y += 10.5f; canvas.drawText("приёмке.", left, y, legalTextPaint); y += 24f
 
         drawBottomSignatures(canvas, left, midCol, y, "ЗАКАЗЧИК ПРИНЯЛ (ДОЛЖНОСТЬ / ПОДПИСЬ / ФИО)", "ИСПОЛНИТЕЛЬ СДАЛ (ДОЛЖНОСТЬ / ПОДПИСЬ / ФИО)", order.clientName, master.shortName)
 
-        val dir = File(context.filesDir, "pdfs").apply { mkdirs() }
-        val file = File(dir, "Akt_Vypolnennyh_Rabot_${order.id}.pdf")
         pdfDocument.finishPage(page)
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val file = File(dir, "Akt_Vypolnennyh_Rabot_${order.id}.pdf")
         FileOutputStream(file).use { pdfDocument.writeTo(it) }
         pdfDocument.close()
         return file
@@ -278,28 +286,20 @@ class PdfDocumentGenerator(private val context: Context) {
 
     private fun drawCommonHeaderParties(canvas: Canvas, left: Float, right: Float, midCol: Float, startY: Float, order: RepairOrderEntity, master: MasterProfile): Float {
         var y = startY
-        canvas.drawText("СТОРОНЫ", left, y, sectionHeaderPaint)
-        y += 6f; canvas.drawLine(left, y, right, y, thickLinePaint); y += 12f
-        canvas.drawText("ИСПОЛНИТЕЛЬ (СЦ / ИНН)", left, y, fieldLabelPaint)
-        canvas.drawText("МАСТЕР", midCol, y, fieldLabelPaint); y += 12f
-        canvas.drawText("Самозанятый, ИНН ${master.inn}", left, y, fieldValuePaint)
-        canvas.drawText(master.fullName, midCol, y, fieldValuePaint); y += 6f
+        canvas.drawText("СТОРОНЫ", left, y, sectionHeaderPaint); y += 6f; canvas.drawLine(left, y, right, y, thickLinePaint); y += 12f
+        canvas.drawText("ИСПОЛНИТЕЛЬ (СЦ / ИНН)", left, y, fieldLabelPaint); canvas.drawText("МАСТЕР", midCol, y, fieldLabelPaint); y += 12f
+        canvas.drawText("Самозанятый, ИНН ${master.inn}", left, y, fieldValuePaint); canvas.drawText(master.fullName, midCol, y, fieldValuePaint); y += 6f
         canvas.drawLine(left, y, right, y, thinLinePaint); y += 12f
-        canvas.drawText("ЗАКАЗЧИК (ФИО / НАИМЕНОВАНИЕ)", left, y, fieldLabelPaint)
-        canvas.drawText("ТЕЛЕФОН", midCol, y, fieldLabelPaint); y += 12f
-        canvas.drawText(order.clientName, left, y, fieldValuePaint)
-        canvas.drawText(order.clientPhone, midCol, y, fieldValuePaint); y += 6f
-        canvas.drawLine(left, y, right, y, thinLinePaint)
-        return y + 16f
+        canvas.drawText("ЗАКАЗЧИК (ФИО / НАИМЕНОВАНИЕ)", left, y, fieldLabelPaint); canvas.drawText("ТЕЛЕФОН", midCol, y, fieldLabelPaint); y += 12f
+        canvas.drawText(order.clientName, left, y, fieldValuePaint); canvas.drawText(order.clientPhone, midCol, y, fieldValuePaint); y += 6f
+        canvas.drawLine(left, y, right, y, thinLinePaint); return y + 16f
     }
 
     private fun drawCommonDeviceBlock(canvas: Canvas, left: Float, right: Float, midCol: Float, startY: Float, order: RepairOrderEntity, isIntake: Boolean): Float {
         var y = startY
-        canvas.drawText("УСТРОЙСТВО", left, y, sectionHeaderPaint)
-        y += 6f; canvas.drawLine(left, y, right, y, thickLinePaint); y += 12f
+        canvas.drawText("УСТРОЙСТВО", left, y, sectionHeaderPaint); y += 6f; canvas.drawLine(left, y, right, y, thickLinePaint); y += 12f
         val rightLabel = if (isIntake) "СЕРИЙНЫЙ НОМЕР / СТИКЕР ПРИЁМКИ" else "СЕРИЙНЫЙ НОМЕР / ГАРАНТИЙНАЯ ПЛОМБА"
-        canvas.drawText("ПРОИЗВОДИТЕЛЬ / МОДЕЛЬ", left, y, fieldLabelPaint)
-        canvas.drawText(rightLabel, midCol, y, fieldLabelPaint); y += 12f
+        canvas.drawText("ПРОИЗВОДИТЕЛЬ / МОДЕЛЬ", left, y, fieldLabelPaint); canvas.drawText(rightLabel, midCol, y, fieldLabelPaint); y += 12f
         val deviceTitle = "${order.deviceType} ${order.deviceModel}".trim()
         val serialTitle = if (isIntake) {
             when {
@@ -313,44 +313,64 @@ class PdfDocumentGenerator(private val context: Context) {
             if (!order.warrantySealCode.isNullOrBlank()) "$baseSn | Пломба № ${order.warrantySealCode}" else baseSn
         }
         canvas.drawText(trimText(deviceTitle, 42), left, y, fieldValuePaint)
-        canvas.drawText(trimText(serialTitle, 38), midCol, y, fieldValuePaint); y += 6f
-        canvas.drawLine(left, y, right, y, thinLinePaint)
-        return y + 16f
+        canvas.drawText(trimText(serialTitle, 38), midCol, y, fieldValuePaint)
+        y += 6f; canvas.drawLine(left, y, right, y, thinLinePaint); return y + 16f
     }
 
     private fun drawBottomSignatures(canvas: Canvas, left: Float, midCol: Float, y: Float, clientTitle: String, masterTitle: String, clientName: String, masterShortName: String) {
-        canvas.drawText(clientTitle, left, y, fieldLabelPaint)
-        canvas.drawText(masterTitle, midCol, y, fieldLabelPaint)
+        canvas.drawText(clientTitle, left, y, fieldLabelPaint); canvas.drawText(masterTitle, midCol, y, fieldLabelPaint)
         val lineY = y + 24f
-        canvas.drawLine(left, lineY, midCol - 25f, lineY, thinLinePaint)
-        canvas.drawLine(midCol, lineY, 555f, lineY, thinLinePaint)
-        canvas.drawText(clientName, left, lineY + 13f, fieldValuePaint)
-        canvas.drawText(masterShortName, midCol, lineY + 13f, fieldValuePaint)
+        canvas.drawLine(left, lineY, midCol - 25f, lineY, thinLinePaint); canvas.drawLine(midCol, lineY, 555f, lineY, thinLinePaint)
+        canvas.drawText(clientName, left, lineY + 13f, fieldValuePaint); canvas.drawText(masterShortName, midCol, lineY + 13f, fieldValuePaint)
     }
 
     private fun trimText(text: String, maxChars: Int): String = if (text.length <= maxChars) text else text.take(maxChars - 1) + "…"
     private fun formatMoney(amount: Int): String = String.format(Locale("ru"), "%,d", amount).replace(',', ' ')
 
-    fun openOrPrintPdf(pdfFile: File): String? {
-        return try {
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
+    }
+
+    fun printOrSharePdf(pdfFile: File, jobName: String) {
+        val activity = context.findActivity()
+        if (activity != null && !activity.isFinishing) {
+            try {
+                val printManager = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                if (printManager != null) {
+                    val adapter = object : PrintDocumentAdapter() {
+                        override fun onLayout(oldAttributes: PrintAttributes?, newAttributes: PrintAttributes, cancellationSignal: CancellationSignal?, callback: LayoutResultCallback, extras: Bundle?) {
+                            if (cancellationSignal?.isCanceled == true) { callback.onLayoutCancelled(); return }
+                            val info = PrintDocumentInfo.Builder(pdfFile.name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(1).build()
+                            callback.onLayoutFinished(info, true)
+                        }
+                        override fun onWrite(pages: Array<out PageRange>?, destination: ParcelFileDescriptor, cancellationSignal: CancellationSignal?, callback: WriteResultCallback) {
+                            try {
+                                FileInputStream(pdfFile).use { input -> FileOutputStream(destination.fileDescriptor).use { output -> input.copyTo(output) } }
+                                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                            } catch (e: Exception) { callback.onWriteFailed(e.message) }
+                        }
+                    }
+                    printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+                    return
+                }
+            } catch (_: Exception) { }
+        }
+        sharePdfFile(pdfFile)
+    }
+
+    fun sharePdfFile(pdfFile: File) {
+        try {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/pdf")
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (viewIntent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(viewIntent)
-            } else {
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/pdf"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(Intent.createChooser(sendIntent, "Открыть / Печать PDF").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            null
-        } catch (t: Throwable) {
-            "${t::class.java.simpleName}: ${t.message}"
+            context.startActivity(Intent.createChooser(intent, "Отправить PDF-акт в мессенджер").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Toast.makeText(context, "Ошибка отправки: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 }

@@ -14,6 +14,7 @@ interface RepairOrderDao {
            OR clientPhone LIKE '%' || :query || '%'
            OR factorySerialNumber LIKE '%' || :query || '%'
            OR intakeStickerCode LIKE '%' || :query || '%'
+           OR extraSerialsText LIKE '%' || :query || '%'
            OR warrantySealCode LIKE '%' || :query || '%'
            OR deviceModel LIKE '%' || :query || '%'
         ORDER BY acceptedDate DESC
