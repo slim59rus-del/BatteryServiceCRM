@@ -99,8 +99,8 @@ fun BatteryCrmApp(db: AppDatabase) {
 
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            DatabaseBackup.importBackup(context, db, uri) {
-                (context as? ComponentActivity)?.finish()
+            scope.launch {
+                DatabaseBackup.importBackup(context, db, uri)
             }
         }
     }
@@ -111,7 +111,6 @@ fun BatteryCrmApp(db: AppDatabase) {
             scannerTarget = null
         }
     }
-
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
@@ -221,24 +220,23 @@ fun BatteryCrmApp(db: AppDatabase) {
                 }
             }
         }
-
-                if (showBackupDialog) {
+        if (showBackupDialog) {
             AlertDialog(
                 onDismissRequest = { showBackupDialog = false },
                 title = { Text("Резервная копия базы 39kWt", fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Сохраняйте копию в память телефона (Загрузки/39kWt_CRM) или в Telegram, чтобы восстановить все заказы и склад при переустановке или сбое.")
+                        Text("Сохраняйте копию в память телефона (Загрузки/39kWt_CRM) или в Telegram. Поддерживается восстановление из .json и старых .db файлов.")
                         Button(
                             onClick = {
-                                DatabaseBackup.saveToPhoneDownloads(context, db)
+                                scope.launch { DatabaseBackup.saveToPhoneDownloads(context, db) }
                                 showBackupDialog = false
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Сохранить в память телефона") }
                         FilledTonalButton(
                             onClick = {
-                                DatabaseBackup.exportAndShareBackup(context, db)
+                                scope.launch { DatabaseBackup.exportAndShareBackup(context, db) }
                                 showBackupDialog = false
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -249,13 +247,13 @@ fun BatteryCrmApp(db: AppDatabase) {
                                 showBackupDialog = false
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Восстановить из файла (.db)") }
+                        ) { Text("Восстановить из файла (.json / .db)") }
                     }
                 },
                 confirmButton = { TextButton(onClick = { showBackupDialog = false }) { Text("Закрыть") } }
             )
         }
-                
+
         if (showWarehouseDialog) {
             WarehouseDialog(warehouseDao = warehouseDao, onDismiss = { showWarehouseDialog = false })
         }
@@ -381,7 +379,6 @@ fun BatteryCrmApp(db: AppDatabase) {
         }
     }
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrderCardItem(
