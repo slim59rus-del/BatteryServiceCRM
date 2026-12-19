@@ -5,20 +5,20 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface WarehouseDao {
-    @Query("SELECT * FROM part_categories ORDER BY name ASC")
-    fun getAllCategories(): Flow<List<PartCategoryEntity>>
-
-    @Query("SELECT * FROM part_subcategories ORDER BY name ASC")
-    fun getAllSubcategories(): Flow<List<PartSubcategoryEntity>>
+    @Query("SELECT * FROM warehouse_nodes ORDER BY name ASC")
+    fun getAllNodes(): Flow<List<WarehouseNodeEntity>>
 
     @Query("SELECT * FROM spare_parts ORDER BY name ASC")
     fun getAllParts(): Flow<List<SparePartEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertCategory(category: PartCategoryEntity): Long
+    suspend fun insertNode(node: WarehouseNodeEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSubcategory(subcategory: PartSubcategoryEntity): Long
+    @Update
+    suspend fun updateNode(node: WarehouseNodeEntity)
+
+    @Delete
+    suspend fun deleteNode(node: WarehouseNodeEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPart(part: SparePartEntity): Long
@@ -28,16 +28,4 @@ interface WarehouseDao {
 
     @Delete
     suspend fun deletePart(part: SparePartEntity)
-
-    @Query("DELETE FROM spare_parts WHERE subcategoryId = :subId")
-    suspend fun deletePartsBySubcategory(subId: Long)
-
-    @Delete
-    suspend fun deleteSubcategory(subcategory: PartSubcategoryEntity)
-
-    @Query("DELETE FROM part_subcategories WHERE categoryId = :catId")
-    suspend fun deleteSubcategoriesByCategory(catId: Long)
-
-    @Delete
-    suspend fun deleteCategory(category: PartCategoryEntity)
 }
