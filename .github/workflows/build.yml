@@ -18,9 +18,17 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Restore Permanent Release Keystore
+      - name: Cache Release Keystore
+        id: cache-keystore
+        uses: actions/cache@v4
+        with:
+          path: app/39kwt-release.jks
+          key: permanent-keystore-39kwt-v1
+
+      - name: Generate Release Keystore if missing
+        if: steps.cache-keystore.outputs.cache-hit != 'true'
         run: |
-          keytool -genkeypair -v -keystore app/39kwt-release.jks -alias 39kwt_key -keyalg RSA -keysize 2048 -validity 10000 -storepass 39kwtService2026 -keypass 39kwtService2026 -startdate "2026/01/01 00:00:00" -dname "CN=39kWt, OU=Service, O=39kWt, L=Kaliningrad, C=RU"
+          keytool -genkeypair -v -keystore app/39kwt-release.jks -alias 39kwt_key -keyalg RSA -keysize 2048 -validity 10000 -storepass 39kwtService2026 -keypass 39kwtService2026 -dname "CN=39kWt, OU=Service, O=39kWt, L=Kaliningrad, C=RU"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
