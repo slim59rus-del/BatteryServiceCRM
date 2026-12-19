@@ -12,11 +12,10 @@ import kotlinx.coroutines.launch
 @Database(
     entities = [
         RepairOrderEntity::class,
-        PartCategoryEntity::class,
-        PartSubcategoryEntity::class,
+        WarehouseNodeEntity::class,
         SparePartEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,15 +40,14 @@ abstract class AppDatabase : RoomDatabase() {
                             INSTANCE?.let { database ->
                                 CoroutineScope(Dispatchers.IO).launch {
                                     val wDao = database.warehouseDao()
-                                    val catHall = wDao.insertCategory(PartCategoryEntity(name = "Датчики Холла"))
-                                    val subHallStd = wDao.insertSubcategory(PartSubcategoryEntity(categoryId = catHall, name = "Линейные / Мотор-колесо"))
-                                    wDao.insertPart(SparePartEntity(subcategoryId = subHallStd, name = "49E", quantity = 10, price = 150))
+                                    val hallId = wDao.insertNode(WarehouseNodeEntity(parentId = null, level = 1, name = "Датчики Холла"))
+                                    wDao.insertPart(SparePartEntity(nodeId = hallId, name = "49E", quantity = 10, price = 150))
 
-                                    val catBat = wDao.insertCategory(PartCategoryEntity(name = "Аккумуляторы"))
-                                    val sub18650 = wDao.insertSubcategory(PartSubcategoryEntity(categoryId = catBat, name = "18650"))
-                                    val sub21700 = wDao.insertSubcategory(PartSubcategoryEntity(categoryId = catBat, name = "21700"))
-                                    wDao.insertPart(SparePartEntity(subcategoryId = sub18650, name = "DMEGC 26E (2600 mAh)", quantity = 20, price = 160))
-                                    wDao.insertPart(SparePartEntity(subcategoryId = sub21700, name = "EVE 50E (5000 mAh)", quantity = 15, price = 290))
+                                    val batId = wDao.insertNode(WarehouseNodeEntity(parentId = null, level = 1, name = "Аккумуляторы"))
+                                    val sub18650 = wDao.insertNode(WarehouseNodeEntity(parentId = batId, level = 2, name = "18650"))
+                                    val sub21700 = wDao.insertNode(WarehouseNodeEntity(parentId = batId, level = 2, name = "21700"))
+                                    wDao.insertPart(SparePartEntity(nodeId = sub18650, name = "DMEGC 26E (2600 mAh)", quantity = 20, price = 160))
+                                    wDao.insertPart(SparePartEntity(nodeId = sub21700, name = "EVE 50E (5000 mAh)", quantity = 15, price = 290))
                                 }
                             }
                         }
