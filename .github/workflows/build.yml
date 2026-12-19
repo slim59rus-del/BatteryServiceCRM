@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Release APK
 
 on:
   push:
@@ -18,16 +18,20 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Generate Release Keystore
+        run: |
+          keytool -genkeypair -v -keystore app/39kwt-release.jks -alias 39kwt_key -keyalg RSA -keysize 2048 -validity 10000 -storepass 39kwtService2026 -keypass 39kwtService2026 -dname "CN=39kWt, OU=Service, O=39kWt, L=Kaliningrad, C=RU"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+      - name: Build Release APK
+        run: gradle assembleRelease
 
-      - name: Upload APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: BatteryServiceCRM-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: 39kWt-CRM-release
+          path: app/build/outputs/apk/release/app-release.apk
