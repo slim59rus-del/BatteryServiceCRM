@@ -29,8 +29,7 @@ fun RepairedDialog(
     onDismiss: () -> Unit,
     onSaveRepaired: (RepairOrderEntity) -> Unit
 ) {
-    val categories by warehouseDao.getAllCategories().collectAsState(initial = emptyList())
-    val subcategories by warehouseDao.getAllSubcategories().collectAsState(initial = emptyList())
+    val nodes by warehouseDao.getAllNodes().collectAsState(initial = emptyList())
     val parts by warehouseDao.getAllParts().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
 
@@ -38,6 +37,16 @@ fun RepairedDialog(
     var workPriceText by remember { mutableStateOf(if (order.totalPrice > 0) order.totalPrice.toString() else "") }
     var selectedPartCounts by remember { mutableStateOf(mapOf<Long, Int>()) }
     var showPartsPicker by remember { mutableStateOf(false) }
+
+    fun buildNodePath(nodeId: Long): String {
+        val path = mutableListOf<String>()
+        var current = nodes.find { it.id == nodeId }
+        while (current != null) {
+            path.add(0, current.name)
+            current = current.parentId?.let { pid -> nodes.find { it.id == pid } }
+        }
+        return path.joinToString(" / ")
+    }
 
     val partsTotalCost = selectedPartCounts.entries.sumOf { (partId, qty) ->
         (parts.find { it.id == partId }?.price ?: 0) * qty
@@ -78,8 +87,7 @@ fun RepairedDialog(
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             parts.filter { it.quantity > 0 }.forEach { part ->
-                                val subName = subcategories.find { it.id == part.subcategoryId }?.name ?: ""
-                                val catName = categories.find { c -> c.id == subcategories.find { it.id == part.subcategoryId }?.categoryId }?.name ?: ""
+                                val fullPath = buildNodePath(part.nodeId)
                                 val count = selectedPartCounts[part.id] ?: 0
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -87,8 +95,8 @@ fun RepairedDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${part.name} ($subName)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                        Text("$catName • Ост: ${part.quantity} шт. • ${part.price} ₽", style = MaterialTheme.typography.labelSmall)
+                                        Text(part.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                        Text("$fullPath • Ост: ${part.quantity} шт. • ${part.price} ₽", style = MaterialTheme.typography.labelSmall)
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(onClick = {
@@ -146,7 +154,6 @@ fun RepairedDialog(
         }
     )
 }
-
 @Composable
 fun ReadyActionDialog(
     order: RepairOrderEntity,
