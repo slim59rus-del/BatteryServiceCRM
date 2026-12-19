@@ -15,6 +15,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.system.exitProcess
 
 object DatabaseBackup {
     private fun prepareDbFile(context: Context, db: AppDatabase): File? {
@@ -80,15 +81,30 @@ object DatabaseBackup {
 
     fun importBackup(context: Context, db: AppDatabase, uri: Uri, onRestored: () -> Unit) {
         try {
+            val tempFile = File(context.cacheDir, "restore_temp.db")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+            }
+            if (!tempFile.exists() || tempFile.length() < 4096) {
+                Toast.makeText(context, "Файл пуст или повреждён", Toast.LENGTH_LONG).show()
+                return
+            }
+
             db.close()
             val dbFile = context.getDatabasePath("battery_crm_db")
+            dbFile.parentFile?.mkdirs()
             File(dbFile.path + "-wal").delete()
             File(dbFile.path + "-shm").delete()
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(dbFile).use { output -> input.copyTo(output) }
+            File(dbFile.path + "-journal").delete()
+
+            FileInputStream(tempFile).use { input ->
+                FileOutputStream(dbFile, false).use { output -> input.copyTo(output) }
             }
-            Toast.makeText(context, "База восстановлена! Откройте приложение заново.", Toast.LENGTH_LONG).show()
+            tempFile.delete()
+
+            Toast.makeText(context, "Восстановлено (${dbFile.length() / 1024} КБ). Запустите приложение заново!", Toast.LENGTH_LONG).show()
             onRestored()
+            exitProcess(0)
         } catch (e: Exception) {
             Toast.makeText(context, "Ошибка восстановления: ${e.message}", Toast.LENGTH_LONG).show()
         }
