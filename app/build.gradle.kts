@@ -12,12 +12,22 @@ android {
         applicationId = "com.example.batterycrm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 7
+        versionName = "1.7-release"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("39kwt-release.jks")
+            storePassword = System.getenv("KEYSTORE_PASS") ?: "39kwtService2026"
+            keyAlias = "39kwt_key"
+            keyPassword = System.getenv("KEY_PASS") ?: "39kwtService2026"
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
     }
@@ -48,13 +58,11 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Room
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
 
-    // CameraX + ML Kit QR Scanner
     val cameraxVersion = "1.3.4"
     implementation("androidx.camera:camera-core:$cameraxVersion")
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
