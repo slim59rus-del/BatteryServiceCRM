@@ -222,20 +222,27 @@ fun BatteryCrmApp(db: AppDatabase) {
             }
         }
 
-        if (showBackupDialog) {
+                if (showBackupDialog) {
             AlertDialog(
                 onDismissRequest = { showBackupDialog = false },
                 title = { Text("Резервная копия базы 39kWt", fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Сохраните файл базы в Telegram («Избранное») или на диск, чтобы не потерять заказы и склад при смене телефона.")
+                        Text("Сохраняйте копию в память телефона (Загрузки/39kWt_CRM) или в Telegram, чтобы восстановить все заказы и склад при переустановке или сбое.")
                         Button(
+                            onClick = {
+                                DatabaseBackup.saveToPhoneDownloads(context, db)
+                                showBackupDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Сохранить в память телефона") }
+                        FilledTonalButton(
                             onClick = {
                                 DatabaseBackup.exportAndShareBackup(context, db)
                                 showBackupDialog = false
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Выгрузить / Отправить бэкап") }
+                        ) { Text("Отправить файл в Telegram") }
                         OutlinedButton(
                             onClick = {
                                 restoreLauncher.launch(arrayOf("*/*"))
@@ -248,7 +255,7 @@ fun BatteryCrmApp(db: AppDatabase) {
                 confirmButton = { TextButton(onClick = { showBackupDialog = false }) { Text("Закрыть") } }
             )
         }
-
+                
         if (showWarehouseDialog) {
             WarehouseDialog(warehouseDao = warehouseDao, onDismiss = { showWarehouseDialog = false })
         }
