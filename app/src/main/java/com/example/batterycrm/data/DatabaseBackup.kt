@@ -139,9 +139,13 @@ object DatabaseBackup {
         }
         return arr.length()
     }
-    private suspend fun importSqlite(file: File, db: AppDatabase): Int {
+        private suspend fun importSqlite(file: File, db: AppDatabase): Int {
         var count = 0
         SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { sdb ->
+            val hasTable = sdb.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='repair_orders'", null).use { it.moveToFirst() }
+            if (!hasTable) {
+                throw IllegalStateException("Старый .db файл был выгружен без данных (WAL-кэш). Используйте новый .json бэкап.")
+            }
             sdb.rawQuery("SELECT * FROM repair_orders", null).use { c ->
                 fun sNull(col: String): String? = c.getColumnIndex(col).let { if (it >= 0 && !c.isNull(it)) c.getString(it) else null }
                 fun sVal(col: String): String = sNull(col) ?: ""
@@ -167,6 +171,12 @@ object DatabaseBackup {
                     ))
                     count++
                 }
+            }
+        }
+        return count
+    }
+}
+
             }
         }
         return count
