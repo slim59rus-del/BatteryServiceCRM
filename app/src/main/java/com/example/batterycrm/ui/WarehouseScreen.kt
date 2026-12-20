@@ -138,7 +138,7 @@ fun WarehouseDialog(
             }
         }
     }
-    AlertDialog(
+       AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
@@ -146,10 +146,10 @@ fun WarehouseDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Склад 39kWt (до 5 ур.)", fontWeight = FontWeight.Bold)
+                Text("Склад", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 FilledTonalButton(
                     onClick = { addSubForNode = null to 1 },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -157,6 +157,7 @@ fun WarehouseDialog(
                 }
             }
         },
+           
         text = {
             Column(
                 modifier = Modifier
