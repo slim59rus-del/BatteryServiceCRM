@@ -176,9 +176,3 @@ object DatabaseBackup {
         return count
     }
 }
-
-            }
-        }
-        return count
-    }
-}
