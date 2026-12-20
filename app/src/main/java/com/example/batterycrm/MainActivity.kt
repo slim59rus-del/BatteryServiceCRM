@@ -64,6 +64,10 @@ fun BatteryCrmApp(db: AppDatabase) {
     val scope = rememberCoroutineScope()
     val pdfGen = remember { PdfDocumentGenerator(context) }
 
+    var masterProfile by remember { mutableStateOf(MasterPreferences.getProfile(context)) }
+    var isFirstSetup by rememberSaveable { mutableStateOf(!MasterPreferences.isConfigured(context)) }
+    var showProfileDialog by rememberSaveable { mutableStateOf(!MasterPreferences.isConfigured(context)) }
+
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var showNewOrderDialog by rememberSaveable { mutableStateOf(false) }
@@ -77,7 +81,6 @@ fun BatteryCrmApp(db: AppDatabase) {
     var scannedExtraSnIndex by rememberSaveable { mutableStateOf(-1) }
     var scannedExtraSnValue by rememberSaveable { mutableStateOf("") }
     var scannedSealForIssue by rememberSaveable { mutableStateOf("") }
-
     var createdOrderForPrint by remember { mutableStateOf<RepairOrderEntity?>(null) }
     var orderForRepairedDialog by remember { mutableStateOf<RepairOrderEntity?>(null) }
     var orderForReadyDialog by remember { mutableStateOf<RepairOrderEntity?>(null) }
@@ -111,19 +114,27 @@ fun BatteryCrmApp(db: AppDatabase) {
             scannerTarget = null
         }
     }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = {
                         Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("39", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
-                                Text("kWt", fontWeight = FontWeight.ExtraBold)
-                                Spacer(Modifier.width(6.dp))
-                                Text("CRM", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = masterProfile.serviceBrand.ifBlank { "Сервис CRM" },
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
+                            )
+                            if (masterProfile.address.isNotBlank()) {
+                                Text(
+                                    text = masterProfile.address,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
                             }
-                            Text("Калининград, ул. Гаражная, 2в", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
                     actions = {
@@ -141,6 +152,9 @@ fun BatteryCrmApp(db: AppDatabase) {
                             scannerTarget = "SEARCH"
                         }) {
                             Icon(Icons.Default.QrCodeScanner, contentDescription = "Поиск по QR")
+                        }
+                        IconButton(onClick = { showProfileDialog = true }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Реквизиты СЦ", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 )
@@ -220,10 +234,24 @@ fun BatteryCrmApp(db: AppDatabase) {
                 }
             }
         }
+        if (showProfileDialog) {
+            MasterProfileDialog(
+                initialProfile = masterProfile,
+                isFirstSetup = isFirstSetup,
+                onDismiss = { showProfileDialog = false },
+                onSave = { updatedProfile ->
+                    MasterPreferences.saveProfile(context, updatedProfile)
+                    masterProfile = updatedProfile
+                    isFirstSetup = false
+                    showProfileDialog = false
+                }
+            )
+        }
+
         if (showBackupDialog) {
             AlertDialog(
                 onDismissRequest = { showBackupDialog = false },
-                title = { Text("Резервная копия базы 39kWt", fontWeight = FontWeight.Bold) },
+                title = { Text("Резервная копия базы", fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Сохраняйте копию в память телефона (Загрузки/39kWt_CRM) или в Telegram. Поддерживается восстановление из .json и старых .db файлов.")
@@ -379,6 +407,7 @@ fun BatteryCrmApp(db: AppDatabase) {
         }
     }
 }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrderCardItem(
@@ -460,7 +489,6 @@ fun OrderCardItem(
         }
     }
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewOrderDialog(
@@ -526,10 +554,9 @@ fun NewOrderDialog(
         if (uri != null) videoLauncher.launch(uri)
         else Toast.makeText(context, "Не удалось создать видеофайл", Toast.LENGTH_SHORT).show()
     }
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Приёмка оборудования 39kWt", fontWeight = FontWeight.Bold) },
+        title = { Text("Приёмка оборудования", fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = clientName, onValueChange = { clientName = it }, label = { Text("ФИО клиента *") }, modifier = Modifier.fillMaxWidth())
