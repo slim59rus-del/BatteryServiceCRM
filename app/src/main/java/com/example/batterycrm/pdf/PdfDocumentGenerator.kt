@@ -16,6 +16,7 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.example.batterycrm.data.MasterPreferences
 import com.example.batterycrm.data.RepairOrderEntity
 import java.io.File
 import java.io.FileInputStream
@@ -23,15 +24,6 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-data class MasterProfile(
-    val serviceBrand: String = "39kWt — сервис по ремонту аккумуляторной техники",
-    val address: String = "г. Калининград, ул. Гаражная, 2в",
-    val fullName: String = "Сазыкин Анатолий Викторович",
-    val shortName: String = "Сазыкин А. В.",
-    val inn: String = "594808448289",
-    val phone: String = "+7 (911) 464-51-29"
-)
 
 data class MasterProfile(
     val serviceBrand: String = "",
@@ -84,9 +76,7 @@ class PdfDocumentGenerator(private val context: Context) {
         return y + 24f
     }
 
-    fun generateIntakeActPdf(order: RepairOrderEntity, master: MasterProfile = com.example.batterycrm.data.MasterPreferences.getProfile(context)): File {
-
-    fun generateIntakeActPdf(order: RepairOrderEntity, master: MasterProfile = MasterProfile()): File {
+    fun generateIntakeActPdf(order: RepairOrderEntity, master: MasterProfile = MasterPreferences.getProfile(context)): File {
         val pdfDocument = PdfDocument()
         val page = pdfDocument.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
         val canvas = page.canvas
@@ -100,7 +90,6 @@ class PdfDocumentGenerator(private val context: Context) {
 
         y = drawCommonHeaderParties(canvas, left, right, midCol, y, order, master)
         y = drawCommonDeviceBlock(canvas, left, right, midCol, y, order, isIntake = true)
-
         canvas.drawText("СОСТОЯНИЕ И КОМПЛЕКТНОСТЬ ПРИ ПРИЁМЕ", left, y, sectionHeaderPaint)
         y += 6f; canvas.drawLine(left, y, right, y, thickLinePaint); y += 10f
 
@@ -188,7 +177,7 @@ class PdfDocumentGenerator(private val context: Context) {
         return file
     }
 
-    fun generateCompletionActPdf(order: RepairOrderEntity, master: MasterProfile = MasterProfile()): File {
+    fun generateCompletionActPdf(order: RepairOrderEntity, master: MasterProfile = MasterPreferences.getProfile(context)): File {
         val pdfDocument = PdfDocument()
         val page = pdfDocument.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
         val canvas = page.canvas
@@ -204,7 +193,6 @@ class PdfDocumentGenerator(private val context: Context) {
 
         y = drawCommonHeaderParties(canvas, left, right, midCol, y, order, master)
         y = drawCommonDeviceBlock(canvas, left, right, midCol, y, order, isIntake = false)
-
         canvas.drawText("ПЕРЕЧЕНЬ ВЫПОЛНЕННЫХ РАБОТ И ИСПОЛЬЗОВАННЫХ ЗАПЧАСТЕЙ", left, y, sectionHeaderPaint)
         y += 6f; canvas.drawLine(left, y, right, y, thickLinePaint); y += 10f
 
@@ -301,7 +289,7 @@ class PdfDocumentGenerator(private val context: Context) {
         var y = startY
         canvas.drawText("СТОРОНЫ", left, y, sectionHeaderPaint); y += 6f; canvas.drawLine(left, y, right, y, thickLinePaint); y += 12f
         canvas.drawText("ИСПОЛНИТЕЛЬ (СЦ / ИНН)", left, y, fieldLabelPaint); canvas.drawText("МАСТЕР", midCol, y, fieldLabelPaint); y += 12f
-        canvas.drawText("Самозанятый, ИНН ${master.inn}", left, y, fieldValuePaint); canvas.drawText(master.fullName, midCol, y, fieldValuePaint); y += 6f
+        canvas.drawText(master.legalStatus, left, y, fieldValuePaint); canvas.drawText(master.fullName, midCol, y, fieldValuePaint); y += 6f
         canvas.drawLine(left, y, right, y, thinLinePaint); y += 12f
         canvas.drawText("ЗАКАЗЧИК (ФИО / НАИМЕНОВАНИЕ)", left, y, fieldLabelPaint); canvas.drawText("ТЕЛЕФОН", midCol, y, fieldLabelPaint); y += 12f
         canvas.drawText(order.clientName, left, y, fieldValuePaint); canvas.drawText(order.clientPhone, midCol, y, fieldValuePaint); y += 6f
@@ -346,7 +334,7 @@ class PdfDocumentGenerator(private val context: Context) {
         else -> null
     }
 
-    fun printOrSharePdf(pdfFile: File, jobName: String) {
+        fun printOrSharePdf(pdfFile: File, jobName: String) {
         val activity = context.findActivity()
         if (activity != null && !activity.isFinishing) {
             try {
