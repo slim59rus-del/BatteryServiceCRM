@@ -33,6 +33,15 @@ data class MasterProfile(
     val phone: String = "+7 (911) 464-51-29"
 )
 
+data class MasterProfile(
+    val serviceBrand: String = "",
+    val address: String = "",
+    val legalStatus: String = "",
+    val fullName: String = "",
+    val shortName: String = "",
+    val phone: String = ""
+)
+
 class PdfDocumentGenerator(private val context: Context) {
 
     private val dateRuFormat = SimpleDateFormat("«dd» MMMM yyyy г.", Locale("ru"))
@@ -69,9 +78,13 @@ class PdfDocumentGenerator(private val context: Context) {
         canvas.drawRect(left, y - 14f, right, y + 22f, tableBorderPaint)
         canvas.drawText(master.serviceBrand, 297.5f, y, brandHeaderPaint)
         y += 13f
-        canvas.drawText("${master.address} | Тел. / Telegram: ${master.phone}", 297.5f, y, brandSubPaint)
+        val subLine = listOf(master.address, if (master.phone.isNotBlank()) "Тел. / Мессенджер: ${master.phone}" else "")
+            .filter { it.isNotBlank() }.joinToString(" | ")
+        canvas.drawText(subLine, 297.5f, y, brandSubPaint)
         return y + 24f
     }
+
+    fun generateIntakeActPdf(order: RepairOrderEntity, master: MasterProfile = com.example.batterycrm.data.MasterPreferences.getProfile(context)): File {
 
     fun generateIntakeActPdf(order: RepairOrderEntity, master: MasterProfile = MasterProfile()): File {
         val pdfDocument = PdfDocument()
