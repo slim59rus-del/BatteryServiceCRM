@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.batterycrm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.7-release"
+        versionCode = 8
+        versionName = "1.8-release"
     }
 
     signingConfigs {
